@@ -1,6 +1,7 @@
 package com.sameerasw.airsync.island
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.sameerasw.airsync.data.local.DataStoreManager
@@ -29,6 +30,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     private val state = MutableStateFlow(AirSyncIslandState())
     private var asked: MergedSound? = null
     private var showsChange = false
+    /** The Mac's screen is open, which already says what's merged. */
+    private var macIsOpen = false
 
     override fun onDestroy() {
         MergedSound.islandConnected.value = false
@@ -106,6 +109,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
         if (changed == showsChange) return
         showsChange = changed
         if (changed) {
+            if (macIsOpen) return
             delay(300)
             host.expand(AirSyncIslandPayload.SOUND_KEY)
         } else {
@@ -138,8 +142,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     @Composable
     override fun ExpandedContent(itemKey: String) {
         val current by state.collectAsState()
+        val volume by MacVolumeRelay.macLevel.collectAsState()
         if (itemKey != AirSyncIslandPayload.ITEM_KEY) {
-            val volume by MacVolumeRelay.macLevel.collectAsState()
             val remember by MergedSound.remember.collectAsState()
             MergedSoundExpanded(
                 sound = current.sound?.takeIf { AirSyncIslandPayload.soundKey(it) == itemKey },
@@ -162,9 +166,21 @@ class AirSyncIslandService : ComposeIslandProviderService() {
             )
             return
         }
+        DisposableEffect(Unit) {
+            macIsOpen = true
+            onDispose { macIsOpen = false }
+        }
+        val sound by MergedSound.current.collectAsState()
         AirSyncIslandExpanded(
             state = current,
+            sound = sound,
+            volume = volume,
             host = hostInfoState.value,
+            onTouch = { host?.keepAlive(itemKey) },
+            onChoose = {
+                host?.keepAlive(itemKey)
+                MergedSound.choose(it)
+            },
             onOpenApp = { host?.openApp(itemKey) },
             onLock = {
                 host?.keepAlive(itemKey)

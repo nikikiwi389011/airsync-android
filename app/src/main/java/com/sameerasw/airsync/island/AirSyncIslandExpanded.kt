@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.utils.MacModelMapper
 import com.sameerasw.island.sdk.HostInfo
 import com.sameerasw.island.sdk.compose.islandSnapshot
@@ -45,7 +46,13 @@ private val DangerTint = Color(0xFFFF8A80)
 @Composable
 fun AirSyncIslandExpanded(
     state: AirSyncIslandState,
+    /** Takes the Mac's place while sound is merged, or could be. */
+    sound: MergedSound?,
+    /** The Mac's, while it plays the phone's sound. */
+    volume: Int?,
     host: HostInfo?,
+    onTouch: () -> Unit,
+    onChoose: (Boolean) -> Unit,
     onOpenApp: () -> Unit,
     onLock: () -> Unit,
     onScreensaver: () -> Unit,
@@ -118,7 +125,21 @@ fun AirSyncIslandExpanded(
                     }
                 }
             }
-            Image(
+            if (state.connected && sound != null && sound.state != MergedSound.State.ASK) {
+                MergedSoundStatus(
+                    sound = sound,
+                    volume = volume,
+                    canChoose = true,
+                    accent = host?.accent?.let { Color(it) } ?: Color.White,
+                    onChoose = onChoose,
+                    // The rest of this opens AirSync, which a near miss shouldn't do.
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = null, indication = null, onClick = onTouch)
+                        .padding(horizontal = sidePadding)
+                        .padding(top = 16.dp, bottom = 6.dp),
+                )
+            } else Image(
                 painter = painterResource(MacModelMapper.getPreviewRes(state.name, state.model, state.deviceType)),
                 contentDescription = null,
                 modifier = Modifier

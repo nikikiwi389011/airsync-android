@@ -66,7 +66,6 @@ fun MergedSoundExpanded(
     if (sound != null) last[0] = sound
     val shown = last[0] ?: return
 
-    val context = LocalContext.current
     val density = LocalDensity.current
     val clearTop = with(density) { (host?.cameraClearancePx ?: 0).toDp() }
     val outset = with(density) { (host?.outsetPx ?: 0).toDp() }
@@ -86,34 +85,7 @@ fun MergedSoundExpanded(
             .padding(horizontal = sidePadding)
             .padding(top = clearTop + 8.dp, bottom = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                IslandText(if (asking) stringResource(R.string.merged_sound_ask) else shown.title(context), 16, FontWeight.SemiBold)
-                IslandText(shown.text(context), 13, color = Color.White.copy(alpha = 0.7f))
-            }
-            if (!asking && canChoose) {
-                Spacer(Modifier.width(12.dp))
-                val merged = shown.state != MergedSound.State.SEPARATE
-                Pill(stringResource(if (merged) R.string.merged_sound_stop else R.string.merged_sound_merge), onClick = { onChoose(!merged) })
-            }
-        }
-        if (!asking && volume != null) {
-            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(
-                    painterResource(if (volume == 0) R.drawable.rounded_volume_off_24 else R.drawable.rounded_volume_up_24),
-                    null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.7f),
-                )
-                val filled by animateFloatAsState(volume / 100f, label = "volume")
-                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(filled).clip(CircleShape).background(accent))
-                }
-                IslandText("$volume%", 13, color = Color.White.copy(alpha = 0.7f))
-            }
-        }
+        MergedSoundStatus(shown, volume, canChoose, accent, onChoose)
         if (asking) {
             if (shown.name != null) {
                 Row(
@@ -145,6 +117,50 @@ fun MergedSoundExpanded(
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(stringResource(R.string.merged_sound_dont), Modifier.weight(1f), onClick = { onChoose(false) })
                 Pill(stringResource(R.string.merged_sound_merge), Modifier.weight(1f), accent, inkOn(accent)) { onChoose(true) }
+            }
+        }
+    }
+}
+
+/** What's merged, with a button to change that unless it's a question, and the Mac's volume. */
+@Composable
+fun MergedSoundStatus(
+    sound: MergedSound,
+    volume: Int?,
+    canChoose: Boolean,
+    accent: Color,
+    onChoose: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val asking = sound.state == MergedSound.State.ASK
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                IslandText(if (asking) stringResource(R.string.merged_sound_ask) else sound.title(context), 16, FontWeight.SemiBold)
+                IslandText(sound.text(context), 13, color = Color.White.copy(alpha = 0.7f))
+            }
+            if (!asking && canChoose) {
+                Spacer(Modifier.width(12.dp))
+                val merged = sound.state != MergedSound.State.SEPARATE
+                Pill(stringResource(if (merged) R.string.merged_sound_stop else R.string.merged_sound_merge), onClick = { onChoose(!merged) })
+            }
+        }
+        if (!asking && volume != null) {
+            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    painterResource(if (volume == 0) R.drawable.rounded_volume_off_24 else R.drawable.rounded_volume_up_24),
+                    null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.7f),
+                )
+                val filled by animateFloatAsState(volume / 100f, label = "volume")
+                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(filled).clip(CircleShape).background(accent))
+                }
+                IslandText("$volume%", 13, color = Color.White.copy(alpha = 0.7f))
             }
         }
     }
