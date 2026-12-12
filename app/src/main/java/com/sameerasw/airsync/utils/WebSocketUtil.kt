@@ -800,6 +800,14 @@ object WebSocketUtil {
         appContext = null
     }
 
+    /** A key for one purpose, from the pairing key. The Mac makes the same one. */
+    fun deriveKey(purpose: ByteArray): javax.crypto.SecretKey? {
+        val key = currentSymmetricKey ?: return null
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key.encoded, "HmacSHA256"))
+        return javax.crypto.spec.SecretKeySpec(mac.doFinal(purpose), "AES")
+    }
+
     fun isWifiConnected(): Boolean {
         return isConnected.get()
     }

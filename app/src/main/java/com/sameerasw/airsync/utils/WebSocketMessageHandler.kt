@@ -92,6 +92,8 @@ object WebSocketMessageHandler {
                 "callControl" -> handleCallControl(context, data)
                 "findPhone" -> MacCompanion.findPhone(data.optBoolean("on"))
                 "islandAction" -> MacCompanion.islandAction(data)
+                "audioStart" -> MacCompanion.audioStart(data)
+                "audioStop" -> MacCompanion.audioStop(data)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")
                 }
