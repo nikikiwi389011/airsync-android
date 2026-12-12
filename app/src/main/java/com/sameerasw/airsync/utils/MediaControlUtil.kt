@@ -9,6 +9,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.util.Log
 import android.view.KeyEvent
+import com.sameerasw.airsync.mac.LikeActions
 import com.sameerasw.airsync.service.MediaNotificationListener
 
 object MediaControlUtil {
@@ -126,6 +127,7 @@ object MediaControlUtil {
     fun toggleLike(context: Context): Boolean {
         return try {
             val controller = getActiveMediaController(context)
+            controller?.let { LikeActions.isLiked(it) }?.let { return setLiked(controller, !it) == true }
             // 1) Try MediaSession custom actions first (more reliable on some apps)
             if (controller != null) {
                 val currentStatus = try {
@@ -207,6 +209,7 @@ object MediaControlUtil {
      */
     fun like(context: Context): Boolean {
         val controller = getActiveMediaController(context)
+        setLiked(controller, true)?.let { return it }
         if (controller != null && performCustomLikeAction(controller, preferUnlike = false)) {
             MediaNotificationListener.setCachedLikeStatusForCurrent(context, "liked")
             return true
@@ -223,6 +226,7 @@ object MediaControlUtil {
      */
     fun unlike(context: Context): Boolean {
         val controller = getActiveMediaController(context)
+        setLiked(controller, false)?.let { return it }
         if (controller != null && performCustomLikeAction(controller, preferUnlike = true)) {
             MediaNotificationListener.setCachedLikeStatusForCurrent(context, "not_liked")
             return true
@@ -232,6 +236,14 @@ object MediaControlUtil {
             return true
         }
         return false
+    }
+
+    /** Null when the player has no like button, so the other ways should be tried. */
+    private fun setLiked(controller: MediaController?, liked: Boolean): Boolean? = try {
+        controller?.let { LikeActions.setLiked(it, liked) }
+    } catch (e: Exception) {
+        Log.w(TAG, "Couldn't change the like: ${e.message}")
+        null
     }
 
     private fun performCustomLikeAction(
@@ -342,8 +354,9 @@ object MediaControlUtil {
             }
 
             // Return the first active session that can handle transport controls
+            // (not AirSync's own, which controls the Mac)
             activeSessions.firstOrNull { controller ->
-                controller.playbackState?.actions != 0L
+                controller.packageName != context.packageName && controller.playbackState?.actions != 0L
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error getting active media controller: ${e.message}")

@@ -18,6 +18,7 @@ import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.domain.model.MediaInfo
 import com.sameerasw.airsync.utils.JsonUtil
 import com.sameerasw.airsync.utils.NotificationDismissalUtil
+import com.sameerasw.airsync.mac.LikeActions
 import com.sameerasw.airsync.utils.SyncManager
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
@@ -231,6 +232,10 @@ class MediaNotificationListener : NotificationListenerService() {
             val pkg = controller.packageName
             if (pkg.isNullOrEmpty() || !ALLOWED_PACKAGES.contains(pkg)) {
                 return "none" to "appfilter"
+            }
+
+            LikeActions.isLiked(controller)?.let { liked ->
+                return (if (liked) "liked" else "not_liked") to "action"
             }
 
             try {
