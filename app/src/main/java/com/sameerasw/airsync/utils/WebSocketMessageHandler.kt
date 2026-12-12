@@ -94,6 +94,8 @@ object WebSocketMessageHandler {
                 "islandAction" -> MacCompanion.islandAction(data)
                 "audioStart" -> MacCompanion.audioStart(data)
                 "audioStop" -> MacCompanion.audioStop(data)
+                "audioToMac" -> MacCompanion.audioToMac(data)
+                "audioStatus" -> MacCompanion.audioStatus(data)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")
                 }

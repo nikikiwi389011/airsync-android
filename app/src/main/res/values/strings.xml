@@ -172,6 +172,24 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string-array name="clipboard_copied_words">
         <item>copied</item>
     </string-array>
+    <string name="merged_sound_ask">Merge sound?</string>
+    <string name="merged_sound_ask_phone">Play your Mac\'s sound through %1$s, along with this phone\'s.</string>
+    <string name="merged_sound_ask_mac">Play this phone\'s sound through %1$s, along with your Mac\'s.</string>
+    <string name="merged_sound_merge">Merge</string>
+    <string name="merged_sound_dont">Don\'t merge</string>
+    <string name="merged_sound_remember">Remember for this device</string>
+    <string name="merged_sound_remember_on">Remember: on</string>
+    <string name="merged_sound_remember_off">Remember: off</string>
+    <string name="merged_sound_cant_remember">AirSync can\'t tell wired headphones apart, so it asks every time.</string>
+    <string name="merged_sound_wired">Wired headphones</string>
+    <string name="merged_sound_playing_mac">Playing your Mac\'s sound</string>
+    <string name="merged_sound_playing_phone">Playing this phone\'s sound on your Mac</string>
+    <string name="merged_sound_ready">Ready for this phone\'s sound</string>
+    <string name="merged_sound_separate">Sound isn\'t merged</string>
+    <string name="merged_sound_stop">Stop</string>
+    <string name="merged_sound_compact">Merge?</string>
+    <string name="merged_sound_channel_ask">Merge sound questions</string>
+    <string name="merged_sound_channel_status">Merged sound status</string>
     <string name="island_provider_label">AirSync</string>
     <string name="island_provider_description">Shows your connected Mac and its battery on the Essentials island</string>
     <string name="island_connected">Connected</string>

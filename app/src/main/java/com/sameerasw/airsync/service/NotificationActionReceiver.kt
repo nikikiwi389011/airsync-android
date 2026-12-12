@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_CONTINUE_BROWSING_DISMISS =
             "com.sameerasw.airsync.CONTINUE_BROWSING_DISMISS"
         const val ACTION_CANCEL_TRANSFER = "com.sameerasw.airsync.CANCEL_TRANSFER"
+        const val ACTION_SOUND_MERGE = "com.sameerasw.airsync.SOUND_MERGE"
+        const val ACTION_SOUND_SEPARATE = "com.sameerasw.airsync.SOUND_SEPARATE"
+        const val ACTION_SOUND_REMEMBER = "com.sameerasw.airsync.SOUND_REMEMBER"
         private const val TAG = "NotificationActionReceiver"
     }
 
@@ -39,6 +43,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
+            ACTION_SOUND_MERGE -> MergedSound.choose(true)
+            ACTION_SOUND_SEPARATE -> MergedSound.choose(false)
+            ACTION_SOUND_REMEMBER -> MergedSound.remember.value = !MergedSound.remember.value
 
             AirSyncService.ACTION_DISCONNECT -> {
                 Log.d(TAG, "Disconnecting from notification")

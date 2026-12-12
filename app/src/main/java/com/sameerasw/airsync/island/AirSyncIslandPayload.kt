@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.utils.MacModelMapper
 import com.sameerasw.island.sdk.IslandAction
 import com.sameerasw.island.sdk.IslandActionType
@@ -23,11 +24,16 @@ class AirSyncIslandContent(val payload: IslandPayload, val assets: Map<String, B
 
 object AirSyncIslandPayload {
     const val ITEM_KEY = "mac"
+    const val ASK_KEY = "merge_sound"
+    const val SOUND_KEY = "merged_sound"
     const val OPTION_BATTERY = "battery"
     const val OPTION_DISCONNECTED = "disconnected"
 
     private const val PRIORITY = 58
+    private const val SOUND_PRIORITY = 57
+    private const val ASK_PRIORITY = 11
     private const val ICON_ID = "device"
+    private const val SOUND_ICON_ID = "headphones"
     private const val ICON_SIZE_PX = 96
     private const val HEIGHT_DP = 300
 
@@ -36,11 +42,12 @@ object AirSyncIslandPayload {
             IslandOptionPayload(OPTION_BATTERY, context.getString(R.string.island_setting_battery_title), state.showBattery),
             IslandOptionPayload(OPTION_DISCONNECTED, context.getString(R.string.island_setting_disconnected_title), state.showWhenDisconnected),
         )
+        val assets = HashMap<String, Bitmap>()
+        val sound = state.sound?.let { soundItem(context, it, assets) }
         if (!state.connected && !(state.hasDevice && state.showWhenDisconnected)) {
-            return AirSyncIslandContent(IslandPayload(options = options), emptyMap())
+            return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound), options = options), assets)
         }
 
-        val assets = HashMap<String, Bitmap>()
         val iconRes = MacModelMapper.getTileIconRes(state.name, state.model, state.deviceType)
         bitmap(context, iconRes)?.let { assets[ICON_ID] = it }
 
@@ -74,8 +81,36 @@ object AirSyncIslandPayload {
                 onLongPress = IslandAction(IslandActionType.OPEN_APP),
             ),
         )
-        return AirSyncIslandContent(IslandPayload(items = listOf(item), options = options), assets)
+        return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound, item), options = options), assets)
     }
+
+    private fun soundItem(context: Context, sound: MergedSound, assets: MutableMap<String, Bitmap>): IslandItemPayload {
+        bitmap(context, R.drawable.rounded_headphones_24)?.let { assets[SOUND_ICON_ID] = it }
+        val asking = sound.state == MergedSound.State.ASK
+        val key = soundKey(sound)
+        return IslandItemPayload(
+            key = key,
+            priority = SOUND_PRIORITY,
+            priorityOverride = if (asking) ASK_PRIORITY else null,
+            compact = buildList {
+                add(IslandCellPayload(key = "$key.icon", iconId = SOUND_ICON_ID, tone = IslandTone.ACCENT))
+                if (asking) {
+                    add(IslandCellPayload(key = "$key.text", text = context.getString(R.string.merged_sound_compact), tone = IslandTone.NONE))
+                }
+            },
+            // Still there to merge again, without taking up space.
+            compactVisible = sound.state != MergedSound.State.SEPARATE,
+            expanded = IslandExpandedPayload(heightDp = if (asking) 220 else 140),
+            line = IslandLinePayload(
+                start = if (asking) context.getString(R.string.merged_sound_ask) else sound.title(context),
+                end = if (asking) sound.title(context) else sound.text(context),
+                iconId = SOUND_ICON_ID,
+                tone = IslandTone.ACCENT,
+            ),
+        )
+    }
+
+    fun soundKey(sound: MergedSound) = if (sound.state == MergedSound.State.ASK) ASK_KEY else SOUND_KEY
 
     private fun bitmap(context: Context, @DrawableRes res: Int): Bitmap? =
         ContextCompat.getDrawable(context, res)?.toBitmap(ICON_SIZE_PX, ICON_SIZE_PX)

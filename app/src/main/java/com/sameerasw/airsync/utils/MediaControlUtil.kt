@@ -42,6 +42,29 @@ object MediaControlUtil {
     }
 
     /**
+     * Pause every app's media. Already paused media is included, so it doesn't resume by itself after a call.
+     */
+    fun pauseAll(context: Context) {
+        otherSessions(context).forEach { it.transportControls.pause() }
+    }
+
+    /**
+     * Pause what's playing now, and return it.
+     */
+    fun pausePlaying(context: Context): List<MediaController> = otherSessions(context)
+        .filter { it.playbackState?.state in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING) }
+        .onEach { it.transportControls.pause() }
+
+    private fun otherSessions(context: Context): List<MediaController> = try {
+        val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        manager.getActiveSessions(ComponentName(context, MediaNotificationListener::class.java))
+            .filter { it.packageName != context.packageName }
+    } catch (e: Exception) {
+        Log.e(TAG, "Error reading media sessions: ${e.message}")
+        emptyList()
+    }
+
+    /**
      * Skip to next track
      */
     fun skipNext(context: Context): Boolean {

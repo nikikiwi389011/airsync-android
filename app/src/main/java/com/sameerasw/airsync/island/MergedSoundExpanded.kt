@@ -1,0 +1,162 @@
+package com.sameerasw.airsync.island
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.MergedSound
+import com.sameerasw.island.sdk.HostInfo
+import com.sameerasw.island.sdk.compose.islandSnapshot
+
+/** The question whether to merge both devices' sound, or what's merged now, like the Mac shows them. */
+@Composable
+fun MergedSoundExpanded(
+    sound: MergedSound?,
+    remember: Boolean,
+    host: HostInfo?,
+    onTouch: () -> Unit,
+    onRemember: (Boolean) -> Unit,
+    onChoose: (Boolean) -> Unit,
+    onHeight: (Int) -> Unit,
+    onSnapshot: (Bitmap) -> Unit,
+) {
+    // Keeps the last one while the Island closes.
+    val last = remember { arrayOfNulls<MergedSound>(1) }
+    if (sound != null) last[0] = sound
+    val shown = last[0] ?: return
+
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val clearTop = with(density) { (host?.cameraClearancePx ?: 0).toDp() }
+    val outset = with(density) { (host?.outsetPx ?: 0).toDp() }
+    val sidePadding = with(density) { (host?.expandedPaddingPx ?: 0).toDp() } + outset + 8.dp
+    val corner = with(density) { (host?.cornerPx ?: 0).toDp() }
+    val accent = host?.accent?.let { Color(it) } ?: Color.White
+    val asking = shown.state == MergedSound.State.ASK
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .onSizeChanged { onHeight(it.height) }
+            .islandSnapshot(onSnapshot = onSnapshot)
+            .clip(RoundedCornerShape(corner))
+            .clickable(interactionSource = null, indication = null, onClick = onTouch)
+            .padding(horizontal = sidePadding)
+            .padding(top = clearTop + 8.dp, bottom = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                IslandText(if (asking) stringResource(R.string.merged_sound_ask) else shown.title(context), 16, FontWeight.SemiBold)
+                IslandText(shown.text(context), 13, color = Color.White.copy(alpha = 0.7f))
+            }
+            if (!asking) {
+                Spacer(Modifier.width(12.dp))
+                val merged = shown.state != MergedSound.State.SEPARATE
+                Pill(stringResource(if (merged) R.string.merged_sound_stop else R.string.merged_sound_merge), onClick = { onChoose(!merged) })
+            }
+        }
+        if (asking) {
+            if (shown.name != null) {
+                Row(
+                    Modifier
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .toggleable(remember, role = Role.Checkbox, onValueChange = onRemember)
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = remember,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = accent,
+                            uncheckedColor = Color.White.copy(alpha = 0.7f),
+                            checkmarkColor = inkOn(accent),
+                        ),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    IslandText(stringResource(R.string.merged_sound_remember), 14)
+                }
+            } else {
+                IslandText(
+                    stringResource(R.string.merged_sound_cant_remember), 12,
+                    color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 10.dp),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(stringResource(R.string.merged_sound_dont), Modifier.weight(1f), onClick = { onChoose(false) })
+                Pill(stringResource(R.string.merged_sound_merge), Modifier.weight(1f), accent, inkOn(accent)) { onChoose(true) }
+            }
+        }
+    }
+}
+
+private fun inkOn(color: Color) = if (color.luminance() > 0.5f) Color.Black else Color.White
+
+@Composable
+private fun Pill(
+    label: String,
+    modifier: Modifier = Modifier,
+    background: Color = Color.White.copy(alpha = 0.12f),
+    ink: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        IslandText(label, 14, FontWeight.SemiBold, ink)
+    }
+}
+
+@Composable
+private fun IslandText(
+    text: String,
+    size: Int,
+    weight: FontWeight = FontWeight.Medium,
+    color: Color = Color.White,
+    modifier: Modifier = Modifier,
+) = Text(text = text, modifier = modifier, color = color, fontSize = size.sp, fontWeight = weight, fontFamily = IslandFontFamily)

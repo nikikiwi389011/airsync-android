@@ -5,11 +5,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
+import android.media.session.MediaController
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import com.sameerasw.airsync.data.local.DataStoreManager
+import com.sameerasw.airsync.utils.MediaControlUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,13 +24,16 @@ import org.json.JSONObject
 
 /**
  * Extra things the Mac shows and controls while connected over Wi-Fi: Do Not Disturb, ringing the phone to
- * find it, Essentials' Island, and the Mac's sound in the phone's headphones. Lives as long as AirSyncService. Main thread only, unless noted.
+ * find it, Essentials' Island, and merging both devices' sound. Lives as long as AirSyncService. Main thread
+ * only, unless noted.
  *
- * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput` and `audioReady`. From the
- * Mac: `findPhone`, `islandAction`, `audioStart` and `audioStop`.
+ * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`
+ * and `audioAnswer`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac` and
+ * `audioStatus`.
  */
 object MacCompanion {
     private const val TAG = "MacCompanion"
+    private const val HOLD_MS = 6000L
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
     private var scope: CoroutineScope? = null
@@ -35,6 +42,13 @@ object MacCompanion {
     private var audioOutput: AudioOutputMonitor? = null
     private var audioPlayer: MacAudioPlayer? = null
     private var audioSession: String? = null
+    private var soundOnMac = false
+    /** The Mac starts once something plays here, which takes it a moment. */
+    private var macWaits = false
+    private val held = mutableListOf<MediaController>()
+    private var holdUntil = 0L
+    private var mutedForHold = false
+    private val hold = Runnable { holdMedia() }
     private var islandEnabled = false
     private var connected = false
 
@@ -54,6 +68,7 @@ object MacCompanion {
         audioOutput = AudioOutputMonitor(app, main, ::sendAudioOutput) { audioPlayer?.muted = true }
         WebSocketUtil.registerConnectionStatusListener(connectionListener)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope ->
+            scope.launch { MergedSoundNotification(app).run() }
             scope.launch {
                 DataStoreManager.getInstance(app).getEssentialsIslandEnabled().collect {
                     islandEnabled = it
@@ -74,6 +89,10 @@ object MacCompanion {
             audioOutput?.stop()
         }
         connected = false
+        MergedSound.update(null)
+        soundOnMac = false
+        macWaits = false
+        endHold()
         stopAudio(null)
         audioOutput = null
         finder?.stop()
@@ -96,6 +115,12 @@ object MacCompanion {
                 app.unregisterReceiver(dndReceiver)
                 audioOutput?.stop()
                 stopAudio(null)
+                // Its sound is about to come out of the phone's speaker.
+                if (soundOnMac) MediaControlUtil.pauseAll(app)
+                soundOnMac = false
+                macWaits = false
+                endHold()
+                MergedSound.update(null)
             }
         }
         if (connected && islandEnabled) island?.start() else island?.stop()
@@ -138,6 +163,59 @@ object MacCompanion {
         main.post { stopAudio(session) }
     }
 
+    /** Any thread. The Mac started or stopped playing the phone's sound. */
+    fun audioToMac(data: JSONObject) {
+        main.post {
+            soundOnMac = data.optBoolean("on")
+            macWaits = soundOnMac && data.optBoolean("waiting")
+            if (!soundOnMac) endHold()
+            if (data.optBoolean("pause")) context?.let(MediaControlUtil::pauseAll)
+        }
+    }
+
+    /** Apps take a moment to pause, and some can't be. Left alone if the user muted it. */
+    private fun muteForHold() {
+        val audio = context?.getSystemService(AudioManager::class.java) ?: return
+        if (mutedForHold || audio.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        mutedForHold = true
+    }
+
+    /** Any thread. */
+    fun audioStatus(data: JSONObject) {
+        main.post { if (connected) MergedSound.update(data) }
+    }
+
+    /** Pauses what just started until the Mac plays it, so it doesn't come out of the phone's speaker first. */
+    private fun holdMedia() {
+        val app = context ?: return
+        val ready = audioOutput?.goesToMac ?: (SystemClock.elapsedRealtime() > holdUntil - HOLD_MS / 2)
+        if (ready) {
+            val resume = held.toList()
+            endHold()
+            resume.forEach { it.transportControls.play() }
+        } else if (SystemClock.elapsedRealtime() > holdUntil) {
+            // Left paused. The next press of play goes through.
+            Log.w(TAG, "The Mac didn't start playing the phone's sound")
+            endHold()
+        } else {
+            for (controller in MediaControlUtil.pausePlaying(app)) {
+                if (held.none { it.sessionToken == controller.sessionToken }) held += controller
+            }
+            main.postDelayed(hold, 50)
+        }
+    }
+
+    private fun endHold() {
+        main.removeCallbacks(hold)
+        held.clear()
+        if (mutedForHold) {
+            context?.getSystemService(AudioManager::class.java)
+                ?.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        }
+        mutedForHold = false
+    }
+
     /** Null stops any session. */
     private fun stopAudio(session: String?) {
         if (session != null && session != audioSession) return
@@ -151,6 +229,12 @@ object MacCompanion {
         if (!data.has("output")) stopAudio(null)
         audioPlayer?.muted = data.optBoolean("inCall")
         send("audioOutput", data)
+        if (macWaits && data.optBoolean("playing")) {
+            macWaits = false
+            holdUntil = SystemClock.elapsedRealtime() + HOLD_MS
+            muteForHold()
+            holdMedia()
+        }
     }
 
     private fun sendState() {

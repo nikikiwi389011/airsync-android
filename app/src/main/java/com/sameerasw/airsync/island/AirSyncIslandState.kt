@@ -1,5 +1,7 @@
 package com.sameerasw.airsync.island
 
+import com.sameerasw.airsync.mac.MergedSound
+
 data class AirSyncIslandState(
     val connected: Boolean = false,
     val hasDevice: Boolean = false,
@@ -10,4 +12,5 @@ data class AirSyncIslandState(
     val isCharging: Boolean = false,
     val showBattery: Boolean = true,
     val showWhenDisconnected: Boolean = true,
+    val sound: MergedSound? = null,
 )
