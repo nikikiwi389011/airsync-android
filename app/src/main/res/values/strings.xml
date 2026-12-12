@@ -7,6 +7,11 @@
     <string name="widget_under_development">Widget under development</string>
     <string name="connect_to_essentials">Connect to Essentials</string>
     <string name="connect_to_essentials_summary">Share battery and status with Essentials app</string>
+    <string name="essentials_island">Show Island on Mac</string>
+    <string name="essentials_island_summary">Show the Essentials Island\'s timers, live updates, navigation and events in AirSync\'s menu on your Mac</string>
+    <string name="find_phone_title">Find my phone</string>
+    <string name="find_phone_text">Your Mac is ringing this phone</string>
+    <string name="find_phone_stop">Stop</string>
     <string name="download_essentials">Download Essentials App</string>
     <string name="download_essentials_summary">Required for battery widget integration</string>
     <string name="searching_for_devices">Searching for devices…</string>

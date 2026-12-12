@@ -402,6 +402,7 @@ class AirSyncViewModel(
             val isClipboardHistoryEnabled = repository.getClipboardHistoryEnabled().first()
             repository.getDefaultTab().first()
             val isEssentialsConnectionEnabled = repository.getEssentialsConnectionEnabled().first()
+            val isEssentialsIslandEnabled = repository.getEssentialsIslandEnabled().first()
             val isDeviceDiscoveryEnabled = repository.getDeviceDiscoveryEnabled().first()
             val isBlurEnabledSetting = repository.getUseBlurEnabled().first()
             val isRippleEnabledSetting = repository.getUseRippleEnabled().first()
@@ -466,6 +467,7 @@ class AirSyncViewModel(
                 isMacMediaControlsEnabled = isMacMediaControlsEnabled,
                 isClipboardHistoryEnabled = isClipboardHistoryEnabled,
                 isEssentialsConnectionEnabled = isEssentialsConnectionEnabled,
+                isEssentialsIslandEnabled = isEssentialsIslandEnabled,
                 isDeviceDiscoveryEnabled = isDeviceDiscoveryEnabled,
                 isBlurSettingEnabled = isBlurEnabledSetting,
                 isRippleSettingEnabled = isRippleEnabledSetting,
@@ -1144,6 +1146,13 @@ class AirSyncViewModel(
         _uiState.value = _uiState.value.copy(defaultTab = tab)
         viewModelScope.launch {
             repository.setDefaultTab(tab)
+        }
+    }
+
+    fun setEssentialsIslandEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(isEssentialsIslandEnabled = enabled)
+        viewModelScope.launch {
+            repository.setEssentialsIslandEnabled(enabled)
         }
     }
 

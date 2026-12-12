@@ -124,6 +124,8 @@ interface AirSyncRepository {
     // Essentials Bridge
     suspend fun setEssentialsConnectionEnabled(enabled: Boolean)
     fun getEssentialsConnectionEnabled(): Flow<Boolean>
+    suspend fun setEssentialsIslandEnabled(enabled: Boolean)
+    fun getEssentialsIslandEnabled(): Flow<Boolean>
 
     // Expanded Networking
     suspend fun setExpandNetworkingEnabled(enabled: Boolean)

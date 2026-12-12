@@ -82,6 +82,7 @@ class DataStoreManager(private val context: Context) {
         private val MAC_MEDIA_CONTROLS_ENABLED = booleanPreferencesKey("mac_media_controls_enabled")
 
         // Essentials Bridge
+        private val ESSENTIALS_ISLAND_ENABLED = booleanPreferencesKey("essentials_island_enabled")
         private val ESSENTIALS_CONNECTION_ENABLED =
             booleanPreferencesKey("essentials_connection_enabled")
 
@@ -919,6 +920,11 @@ class DataStoreManager(private val context: Context) {
                         entry.put("value", value)
                     }
 
+                    is Float -> {
+                        entry.put("type", "float")
+                        entry.put("value", value.toDouble())
+                    }
+
                     else -> {
                         // Fallback to string representation
                         entry.put("type", "string")
@@ -963,7 +969,8 @@ class DataStoreManager(private val context: Context) {
                     val keyName = keys.next()
                     try {
                         val entry = prefsObj.getJSONObject(keyName)
-                        val type = entry.optString("type", "string")
+                        // Older exports saved the widget transparency as a string, which crashes when it's read
+                        val type = if (keyName == WIDGET_TRANSPARENCY.name) "float" else entry.optString("type", "string")
                         when (type) {
                             "boolean" -> {
                                 val key = booleanPreferencesKey(keyName)
@@ -975,6 +982,11 @@ class DataStoreManager(private val context: Context) {
                                 val key = intPreferencesKey(keyName)
                                 val v = entry.getInt("value")
                                 preferences[key] = v
+                            }
+
+                            "float" -> {
+                                val key = androidx.datastore.preferences.core.floatPreferencesKey(keyName)
+                                preferences[key] = entry.getDouble("value").toFloat()
                             }
 
                             "long" -> {
@@ -1063,6 +1075,18 @@ class DataStoreManager(private val context: Context) {
     fun getDeviceId(): Flow<String> {
         return context.dataStore.data.map { preferences ->
             preferences[DEVICE_ID] ?: ""
+        }
+    }
+
+    suspend fun setEssentialsIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[ESSENTIALS_ISLAND_ENABLED] = enabled
+        }
+    }
+
+    fun getEssentialsIslandEnabled(): Flow<Boolean> {
+        return context.dataStore.data.map { prefs ->
+            prefs[ESSENTIALS_ISLAND_ENABLED] ?: false
         }
     }
 

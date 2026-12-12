@@ -3,11 +3,13 @@ package com.sameerasw.airsync.utils
 import FileBrowserUtil
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.util.Log
 import android.widget.Toast
 import com.sameerasw.airsync.BuildConfig
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.data.repository.AirSyncRepositoryImpl
+import com.sameerasw.airsync.mac.MacCompanion
 import com.sameerasw.airsync.service.MediaNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,8 @@ object WebSocketMessageHandler {
                 "browseLs" -> handleBrowseLs(context, data)
                 "startQuickShare" -> handleStartQuickShare(context)
                 "callControl" -> handleCallControl(context, data)
+                "findPhone" -> MacCompanion.findPhone(data.optBoolean("on"))
+                "islandAction" -> MacCompanion.islandAction(data)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")
                 }
@@ -136,7 +140,7 @@ object WebSocketMessageHandler {
         try {
             if (data == null) {
                 Log.e(TAG, "Volume control data is null")
-                sendVolumeControlResponse("setVolume", false, "No data provided")
+                sendVolumeControlResponse(context, "setVolume", false, "No data provided")
                 return
             }
 
@@ -146,7 +150,7 @@ object WebSocketMessageHandler {
                     if (volume in 0..100) {
                         val success = VolumeControlUtil.setVolume(context, volume)
                         sendVolumeControlResponse(
-                            action,
+                            context, action,
                             success,
                             if (success) "Volume set to $volume%" else "Failed to set volume"
                         )
@@ -156,17 +160,22 @@ object WebSocketMessageHandler {
                             SyncManager.onVolumeChanged(context)
                         }
                     } else {
-                        sendVolumeControlResponse(action, false, "Invalid volume value: $volume")
+                        sendVolumeControlResponse(context, action, false, "Invalid volume value: $volume")
                     }
                 }
 
                 "increaseVolume" -> {
-                    val increment = data.optInt("increment", 10)
-                    val success = VolumeControlUtil.increaseVolume(context, increment)
+                    // Without an amount, one step
+                    val increment = data.optInt("increment", 0)
+                    val success = if (increment > 0) {
+                        VolumeControlUtil.increaseVolume(context, increment)
+                    } else {
+                        VolumeControlUtil.adjust(context, AudioManager.ADJUST_RAISE)
+                    }
                     sendVolumeControlResponse(
-                        action,
+                        context, action,
                         success,
-                        if (success) "Volume increased by $increment%" else "Failed to increase volume"
+                        if (success) "Volume increased" else "Failed to increase volume"
                     )
 
                     if (success) {
@@ -175,12 +184,17 @@ object WebSocketMessageHandler {
                 }
 
                 "decreaseVolume" -> {
-                    val decrement = data.optInt("decrement", 10)
-                    val success = VolumeControlUtil.decreaseVolume(context, decrement)
+                    // Without an amount, one step
+                    val decrement = data.optInt("decrement", 0)
+                    val success = if (decrement > 0) {
+                        VolumeControlUtil.decreaseVolume(context, decrement)
+                    } else {
+                        VolumeControlUtil.adjust(context, AudioManager.ADJUST_LOWER)
+                    }
                     sendVolumeControlResponse(
-                        action,
+                        context, action,
                         success,
-                        if (success) "Volume decreased by $decrement%" else "Failed to decrease volume"
+                        if (success) "Volume decreased" else "Failed to decrease volume"
                     )
 
                     if (success) {
@@ -191,7 +205,7 @@ object WebSocketMessageHandler {
                 "toggleMute" -> {
                     val success = VolumeControlUtil.toggleMute(context)
                     sendVolumeControlResponse(
-                        action,
+                        context, action,
                         success,
                         if (success) "Mute toggled" else "Failed to toggle mute"
                     )
@@ -203,12 +217,12 @@ object WebSocketMessageHandler {
 
                 else -> {
                     Log.w(TAG, "Unknown volume control action: $action")
-                    sendVolumeControlResponse(action, false, "Unknown action")
+                    sendVolumeControlResponse(context, action, false, "Unknown action")
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error handling volume control: ${e.message}")
-            sendVolumeControlResponse("unknown", false, "Error: ${e.message}")
+            sendVolumeControlResponse(context, "unknown", false, "Error: ${e.message}")
         }
     }
 
@@ -707,9 +721,22 @@ object WebSocketMessageHandler {
         return !isReceivingPlayingMedia
     }
 
-    private fun sendVolumeControlResponse(action: String, success: Boolean, message: String) {
+    private fun sendVolumeControlResponse(
+        context: Context,
+        action: String,
+        success: Boolean,
+        message: String
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
-            val response = JsonUtil.createVolumeControlResponse(action, success, message)
+            // Muting takes effect a moment later
+            delay(50)
+            val response = JsonUtil.createVolumeControlResponse(
+                action,
+                success,
+                message,
+                VolumeControlUtil.getCurrentVolumePercentage(context),
+                VolumeControlUtil.isMuted(context)
+            )
             WebSocketUtil.sendMessage(response)
         }
     }

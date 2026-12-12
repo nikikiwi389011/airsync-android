@@ -643,6 +643,16 @@ fun SettingsView(
                                         viewModel.setEssentialsConnectionEnabled(enabled)
                                     }
                                 )
+
+                                IconToggleItem(
+                                    title = stringResource(R.string.essentials_island),
+                                    description = stringResource(R.string.essentials_island_summary),
+                                    iconRes = R.drawable.rounded_laptop_mac_24,
+                                    isChecked = uiState.isEssentialsIslandEnabled,
+                                    onCheckedChange = { enabled: Boolean ->
+                                        viewModel.setEssentialsIslandEnabled(enabled)
+                                    }
+                                )
                             } else {
                                 ListItem(
                                     colors = ListItemDefaults.colors(

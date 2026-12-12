@@ -75,36 +75,27 @@ object VolumeControlUtil {
     }
 
     /**
-     * Mute/unmute the device
+     * Change the volume like the phone's own buttons do: one step up or down, or mute. Unmuting goes back to
+     * the volume from before. [direction] is one of AudioManager's ADJUST_ values.
      */
-    fun toggleMute(context: Context): Boolean {
+    fun adjust(context: Context, direction: Int): Boolean {
         return try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-
-            if (currentVolume > 0) {
-                // Mute by setting volume to 0
-                audioManager.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    0,
-                    AudioManager.FLAG_SHOW_UI
-                )
-                Log.d(TAG, "Device muted")
-            } else {
-                // Unmute by setting to 50% volume
-                val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                val halfVolume = maxVolume / 2
-                audioManager.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    halfVolume,
-                    AudioManager.FLAG_SHOW_UI
-                )
-                Log.d(TAG, "Device unmuted to 50% volume")
-            }
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error toggling mute: ${e.message}")
+            Log.e(TAG, "Error adjusting volume: ${e.message}")
             false
         }
     }
+
+    fun isMuted(context: Context): Boolean {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        return audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+    }
+
+    /**
+     * Mute/unmute media
+     */
+    fun toggleMute(context: Context): Boolean = adjust(context, AudioManager.ADJUST_TOGGLE_MUTE)
 }

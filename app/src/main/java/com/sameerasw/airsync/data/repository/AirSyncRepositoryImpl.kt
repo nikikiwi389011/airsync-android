@@ -266,6 +266,14 @@ class AirSyncRepositoryImpl(
         return dataStoreManager.getWidgetTransparency()
     }
 
+    override suspend fun setEssentialsIslandEnabled(enabled: Boolean) {
+        dataStoreManager.setEssentialsIslandEnabled(enabled)
+    }
+
+    override fun getEssentialsIslandEnabled(): Flow<Boolean> {
+        return dataStoreManager.getEssentialsIslandEnabled()
+    }
+
     override suspend fun setEssentialsConnectionEnabled(enabled: Boolean) {
         dataStoreManager.setEssentialsConnectionEnabled(enabled)
     }

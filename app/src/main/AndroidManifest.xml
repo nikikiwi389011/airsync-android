@@ -35,6 +35,9 @@
     <!-- Notes Role permission for content capture in floating windows -->
     <uses-permission android:name="android.permission.LAUNCH_CAPTURE_CONTENT_ACTIVITY_FOR_NOTE" />
 
+    <!-- Find my phone -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Media playback control  -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

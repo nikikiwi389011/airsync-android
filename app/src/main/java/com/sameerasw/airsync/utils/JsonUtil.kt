@@ -223,9 +223,11 @@ object JsonUtil {
     fun createVolumeControlResponse(
         action: String,
         success: Boolean,
-        message: String = ""
+        message: String,
+        volume: Int,
+        isMuted: Boolean
     ): String {
-        return """{"type":"volumeControlResponse","data":{"action":"$action","success":$success,"message":"${escape(message)}"}}"""
+        return """{"type":"volumeControlResponse","data":{"action":"$action","success":$success,"message":"${escape(message)}","volume":$volume,"isMuted":$isMuted}}"""
     }
 
     /**
