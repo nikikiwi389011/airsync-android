@@ -27,8 +27,8 @@ import org.json.JSONObject
  * find it, Essentials' Island, and merging both devices' sound. Lives as long as AirSyncService. Main thread
  * only, unless noted.
  *
- * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`
- * and `audioAnswer`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac` and
+ * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`,
+ * `audioAnswer` and `audioVolume`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac` and
  * `audioStatus`.
  */
 object MacCompanion {
@@ -43,6 +43,7 @@ object MacCompanion {
     private var audioPlayer: MacAudioPlayer? = null
     private var audioSession: String? = null
     private var soundOnMac = false
+    private var volumeRelay: MacVolumeRelay? = null
     /** The Mac starts once something plays here, which takes it a moment. */
     private var macWaits = false
     private val held = mutableListOf<MediaController>()
@@ -66,6 +67,7 @@ object MacCompanion {
         finder = PhoneFinder(app, main, ::sendState)
         island = EssentialsIslandLink(app, main)
         audioOutput = AudioOutputMonitor(app, main, ::sendAudioOutput) { audioPlayer?.muted = true }
+        volumeRelay = MacVolumeRelay(app, main) { audioOutput?.goesToMac }
         WebSocketUtil.registerConnectionStatusListener(connectionListener)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope ->
             scope.launch { MergedSoundNotification(app).run() }
@@ -89,6 +91,8 @@ object MacCompanion {
             audioOutput?.stop()
         }
         connected = false
+        volumeRelay?.stop()
+        volumeRelay = null
         MergedSound.update(null)
         soundOnMac = false
         macWaits = false
@@ -120,6 +124,7 @@ object MacCompanion {
                 soundOnMac = false
                 macWaits = false
                 endHold()
+                volumeRelay?.stop()
                 MergedSound.update(null)
             }
         }
@@ -169,6 +174,7 @@ object MacCompanion {
             soundOnMac = data.optBoolean("on")
             macWaits = soundOnMac && data.optBoolean("waiting")
             if (!soundOnMac) endHold()
+            if (soundOnMac && !macWaits) volumeRelay?.start() else volumeRelay?.stop()
             if (data.optBoolean("pause")) context?.let(MediaControlUtil::pauseAll)
         }
     }

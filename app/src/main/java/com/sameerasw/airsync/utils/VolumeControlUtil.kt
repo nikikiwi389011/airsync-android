@@ -3,6 +3,7 @@ package com.sameerasw.airsync.utils
 import android.content.Context
 import android.media.AudioManager
 import android.util.Log
+import com.sameerasw.airsync.mac.MacVolumeRelay
 
 object VolumeControlUtil {
     private const val TAG = "VolumeControlUtil"
@@ -19,7 +20,7 @@ object VolumeControlUtil {
             val clampedPercentage = volumePercentage.coerceIn(0, 100)
 
             // Calculate the actual volume level
-            val targetVolume = (clampedPercentage * maxVolume / 100f).toInt()
+            val targetVolume = MacVolumeRelay.levelToSet((clampedPercentage * maxVolume / 100f).toInt(), maxVolume)
 
             // Set the volume
             audioManager.setStreamVolume(
