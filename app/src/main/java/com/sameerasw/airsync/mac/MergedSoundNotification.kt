@@ -9,8 +9,10 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.service.NotificationActionReceiver
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Shows [MergedSound] as a notification, unless Essentials' Island already does. */
 internal class MergedSoundNotification(private val context: Context) {
@@ -26,16 +28,46 @@ internal class MergedSoundNotification(private val context: Context) {
                 .apply { setShowBadge(false) }
         )
         try {
-            combine(MergedSound.current, MergedSound.remember, MergedSound.islandConnected) { sound, remember, island ->
-                if (island) null to false else sound to remember
-            }.collectLatest { (sound, remember) -> show(sound, remember) }
+            combine(
+                MergedSound.current, MergedSound.remember, MergedSound.islandConnected, MacVolumeRelay.macLevel
+            ) { sound, remember, island, volume ->
+                if (island) Triple(null, false, null) else Triple(sound, remember, volume)
+            }.distinctUntilChanged().conflate().collect { (sound, remember, volume) ->
+                show(sound, remember, volume)
+                // Android drops updates that come too quickly, like while a volume key is held.
+                delay(200)
+            }
         } finally {
-            show(null, false)
+            show(null, false, null)
         }
     }
 
+    /** Slides in for a moment when merging starts or stops, without a sound. */
     @SuppressLint("MissingPermission")
-    private fun show(sound: MergedSound?, remember: Boolean) {
+    suspend fun runPopup() {
+        manager.createNotificationChannel(
+            NotificationChannel(POPUP_CHANNEL, context.getString(R.string.merged_sound_channel_popup), NotificationManager.IMPORTANCE_HIGH)
+                .apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+        )
+        combine(MergedSound.popup, MergedSound.islandConnected) { sound, island -> sound.takeIf { !island } }
+            .distinctUntilChanged().collect { sound ->
+                if (sound == null) manager.cancel(POPUP_ID)
+                else manager.notify(
+                    POPUP_ID,
+                    builder(POPUP_CHANNEL, sound.title(context), sound.text(context))
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setTimeoutAfter(MergedSound.POPUP_MS + 1000)
+                        .build()
+                )
+            }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun show(sound: MergedSound?, remember: Boolean, volume: Int?) {
         // Nothing to say while sound isn't merged. The Mac's menu can still merge it.
         val shown = sound?.takeIf { it.state != MergedSound.State.SEPARATE }
         if (shown?.state != MergedSound.State.ASK) manager.cancel(ASK_ID)
@@ -59,6 +91,9 @@ internal class MergedSoundNotification(private val context: Context) {
             val builder = builder(STATUS_CHANNEL, shown.title(context), text)
                 .setOngoing(true)
                 .addAction(0, context.getString(R.string.merged_sound_stop), button(NotificationActionReceiver.ACTION_SOUND_SEPARATE))
+            if (volume != null) {
+                builder.setSubText(context.getString(R.string.merged_sound_volume, volume)).setProgress(100, volume, false)
+            }
             manager.notify(STATUS_ID, builder.build())
         }
     }
@@ -83,7 +118,9 @@ internal class MergedSoundNotification(private val context: Context) {
     private companion object {
         const val ASK_CHANNEL = "airsync_merge_sound"
         const val STATUS_CHANNEL = "airsync_merged_sound"
+        const val POPUP_CHANNEL = "airsync_merged_sound_popup"
         const val ASK_ID = 4711
         const val STATUS_ID = 4712
+        const val POPUP_ID = 4713
     }
 }

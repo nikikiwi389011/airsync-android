@@ -6,16 +6,24 @@
 package com.sameerasw.airsync.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.MacCompanion
+import com.sameerasw.airsync.mac.MacVolumeRelay
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.utils.WebSocketUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class ClipboardAccessibilityService : AccessibilityService() {
 
@@ -24,16 +32,31 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private var lastLaunchTime = 0L
     private var copyWords = emptyList<String>()
     private var copiedWords = emptyList<String>()
+    private var foregroundApp: String? = null
+    private var keys: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         copyWords = resources.getStringArray(R.array.clipboard_copy_words).map { it.lowercase() }
         copiedWords = resources.getStringArray(R.array.clipboard_copied_words).map { it.lowercase() }
+        // Only looks at key presses while sound is merged.
+        keys?.cancel()
+        keys = CoroutineScope(Dispatchers.Main).launch { MacVolumeRelay.wantsKeys.collect(::filterKeys) }
     }
+
+    private fun filterKeys(on: Boolean) {
+        val info = serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        info.flags = if (on) info.flags or flag else info.flags and flag.inv()
+        serviceInfo = info
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = MacCompanion.volumeKey(event, foregroundApp)
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        keys?.cancel()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -41,6 +64,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foregroundApp = pkg
         if (pkg == packageName || isGameApp(pkg)) return
         if (!WebSocketUtil.isConnected()) return
         if (event.eventTime - lastEventTime < EVENT_DEBOUNCE_MS) return

@@ -13,4 +13,8 @@ data class AirSyncIslandState(
     val showBattery: Boolean = true,
     val showWhenDisconnected: Boolean = true,
     val sound: MergedSound? = null,
+    /** Merging just started or stopped. */
+    val soundChanged: Boolean = false,
+    /** The Mac's volume, for a moment after the phone changed it. */
+    val macVolume: Int? = null,
 )

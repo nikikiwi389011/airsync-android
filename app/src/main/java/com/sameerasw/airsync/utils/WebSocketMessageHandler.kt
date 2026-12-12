@@ -891,6 +891,7 @@ object WebSocketMessageHandler {
             if (volume >= 0) {
                 Log.d(TAG, "Received Mac volume update: $volume")
                 onMacVolumeReceived?.invoke(volume)
+                MacCompanion.macVolume(volume)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error handling macVolume: ${e.message}")

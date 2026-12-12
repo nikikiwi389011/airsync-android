@@ -151,7 +151,7 @@
     <string name="label_device_discovery">Device discovery</string>
     <string name="label_ripple_animation">Ripple animation</string>
     <string name="accessibility_clipboard_label">AirSync Clipboard Sync</string>
-    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server.</string>
+    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server. While sound is merged, AirSync also uses the volume keys to change the volume of the device with the headphones. It doesn\'t look at any other keys.</string>
     <string name="permission_clipboard_a11y_title">Background Clipboard Sync</string>
     <string name="permission_clipboard_a11y_desc">Recommended: sync copied text to your Mac automatically</string>
     <string name="permission_clipboard_a11y_explain">Android does not let apps read the clipboard in the background. With this optional Accessibility service enabled, AirSync can detect when you copy text in any app and send it to your Mac automatically. Without it, you can still send your clipboard using the share sheet, the Quick Settings tile or shortcuts.</string>
@@ -187,8 +187,11 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="merged_sound_ready">Ready for this phone\'s sound</string>
     <string name="merged_sound_separate">Sound isn\'t merged</string>
     <string name="merged_sound_stop">Stop</string>
+    <string name="merged_sound_mirror">Screen mirroring</string>
+    <string name="merged_sound_volume">Mac volume %1$d%%</string>
     <string name="merged_sound_compact">Merge?</string>
     <string name="merged_sound_channel_ask">Merge sound questions</string>
+    <string name="merged_sound_channel_popup">Merged sound starting and stopping</string>
     <string name="merged_sound_channel_status">Merged sound status</string>
     <string name="island_provider_label">AirSync</string>
     <string name="island_provider_description">Shows your connected Mac and its battery on the Essentials island</string>

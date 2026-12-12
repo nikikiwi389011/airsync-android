@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.KeyEvent
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.utils.MediaControlUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
@@ -28,8 +29,8 @@ import org.json.JSONObject
  * only, unless noted.
  *
  * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`,
- * `audioAnswer` and `audioVolume`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac` and
- * `audioStatus`.
+ * `audioAnswer` and `audioVolume`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
+ * `audioStatus` and `macVolume`.
  */
 object MacCompanion {
     private const val TAG = "MacCompanion"
@@ -71,6 +72,8 @@ object MacCompanion {
         WebSocketUtil.registerConnectionStatusListener(connectionListener)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope ->
             scope.launch { MergedSoundNotification(app).run() }
+            scope.launch { MergedSoundNotification(app).runPopup() }
+            scope.launch { MergedSound.runPopup() }
             scope.launch {
                 DataStoreManager.getInstance(app).getEssentialsIslandEnabled().collect {
                     islandEnabled = it
@@ -92,6 +95,7 @@ object MacCompanion {
         }
         connected = false
         volumeRelay?.stop()
+        volumeRelay?.playsMac = false
         volumeRelay = null
         MergedSound.update(null)
         soundOnMac = false
@@ -154,6 +158,7 @@ object MacCompanion {
                 audioPlayer = player
                 audioSession = session
                 player.start()
+                volumeRelay?.playsMac = true
                 send("audioReady", JSONObject().put("session", session).put("port", player.port))
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't play the Mac's sound", e)
@@ -178,6 +183,14 @@ object MacCompanion {
             if (data.optBoolean("pause")) context?.let(MediaControlUtil::pauseAll)
         }
     }
+
+    /** Any thread. */
+    fun macVolume(volume: Int) {
+        main.post { if (soundOnMac) volumeRelay?.macVolume(volume) }
+    }
+
+    /** Main thread. Returns true if the key changed the Mac's volume instead of the phone's. */
+    fun volumeKey(event: KeyEvent, foregroundApp: String?): Boolean = volumeRelay?.onKey(event, foregroundApp) == true
 
     /** Apps take a moment to pause, and some can't be. Left alone if the user muted it. */
     private fun muteForHold() {
@@ -228,6 +241,7 @@ object MacCompanion {
         audioPlayer?.stop()
         audioPlayer = null
         audioSession = null
+        volumeRelay?.playsMac = false
     }
 
     private fun sendAudioOutput(data: JSONObject) {

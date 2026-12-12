@@ -1,6 +1,7 @@
 package com.sameerasw.airsync.island
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +50,10 @@ import com.sameerasw.island.sdk.compose.islandSnapshot
 fun MergedSoundExpanded(
     sound: MergedSound?,
     remember: Boolean,
+    /** The Mac's, while it plays the phone's sound. */
+    volume: Int?,
+    /** False once the headphones are gone. */
+    canChoose: Boolean,
     host: HostInfo?,
     onTouch: () -> Unit,
     onRemember: (Boolean) -> Unit,
@@ -88,10 +95,23 @@ fun MergedSoundExpanded(
                 IslandText(if (asking) stringResource(R.string.merged_sound_ask) else shown.title(context), 16, FontWeight.SemiBold)
                 IslandText(shown.text(context), 13, color = Color.White.copy(alpha = 0.7f))
             }
-            if (!asking) {
+            if (!asking && canChoose) {
                 Spacer(Modifier.width(12.dp))
                 val merged = shown.state != MergedSound.State.SEPARATE
                 Pill(stringResource(if (merged) R.string.merged_sound_stop else R.string.merged_sound_merge), onClick = { onChoose(!merged) })
+            }
+        }
+        if (!asking && volume != null) {
+            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    painterResource(if (volume == 0) R.drawable.rounded_volume_off_24 else R.drawable.rounded_volume_up_24),
+                    null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.7f),
+                )
+                val filled by animateFloatAsState(volume / 100f, label = "volume")
+                Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(filled).clip(CircleShape).background(accent))
+                }
+                IslandText("$volume%", 13, color = Color.White.copy(alpha = 0.7f))
             }
         }
         if (asking) {

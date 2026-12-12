@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.sameerasw.airsync.data.local.DataStoreManager
+import com.sameerasw.airsync.mac.MacVolumeRelay
 import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.MacRemoteActions
@@ -27,6 +28,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     private var publisher: Job? = null
     private val state = MutableStateFlow(AirSyncIslandState())
     private var asked: MergedSound? = null
+    private var showsChange = false
 
     override fun onDestroy() {
         MergedSound.islandConnected.value = false
@@ -44,13 +46,24 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 store.getIslandShowBattery(),
                 store.getIslandShowWhenDisconnected(),
             ) { showBattery, showDisconnected -> showBattery to showDisconnected }
+            val sounds = combine(
+                MergedSound.current,
+                MacVolumeRelay.macLevel,
+                MacVolumeRelay.isChanging,
+                MergedSound.popup,
+            ) { sound, volume, changing, popup ->
+                val asking = sound?.state == MergedSound.State.ASK
+                // What just stopped is still shown if its headphones are gone.
+                val shown = if (popup?.state == MergedSound.State.SEPARATE && !asking) popup else sound
+                Triple(shown, volume.takeIf { changing }, popup != null && !asking)
+            }
             combine(
                 MacDeviceStatusManager.macDeviceStatus,
                 WebSocketUtil.connectionState,
                 store.getLastConnectedDevice(),
                 prefs,
-                MergedSound.current,
-            ) { status, socketConnected, device, (showBattery, showDisconnected), sound ->
+                sounds,
+            ) { status, socketConnected, device, (showBattery, showDisconnected), (sound, volume, changed) ->
                 val statusName = status?.name?.takeIf { it.isNotBlank() && it != "Unknown" }
                 AirSyncIslandState(
                     connected = socketConnected || WebSocketUtil.isConnected(),
@@ -63,12 +76,15 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                     showBattery = showBattery,
                     showWhenDisconnected = showDisconnected,
                     sound = sound,
+                    soundChanged = changed,
+                    macVolume = volume,
                 )
             }.distinctUntilChanged().collect { next ->
                 state.value = next
                 val content = AirSyncIslandPayload.build(applicationContext, next)
                 host.publish(content.payload, content.assets)
                 showQuestion(host, next.sound)
+                showChange(host, next.soundChanged)
             }
         }
     }
@@ -85,7 +101,20 @@ class AirSyncIslandService : ComposeIslandProviderService() {
         else if (wasAsked) host.collapse(AirSyncIslandPayload.ASK_KEY)
     }
 
+    /** Opens what's merged now for a moment. */
+    private suspend fun showChange(host: IslandHostHandle, changed: Boolean) {
+        if (changed == showsChange) return
+        showsChange = changed
+        if (changed) {
+            delay(300)
+            host.expand(AirSyncIslandPayload.SOUND_KEY)
+        } else {
+            host.collapse(AirSyncIslandPayload.SOUND_KEY)
+        }
+    }
+
     override fun onHostDetached() {
+        showsChange = false
         MergedSound.islandConnected.value = false
         asked = null
         publisher?.cancel()
@@ -110,10 +139,13 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     override fun ExpandedContent(itemKey: String) {
         val current by state.collectAsState()
         if (itemKey != AirSyncIslandPayload.ITEM_KEY) {
+            val volume by MacVolumeRelay.macLevel.collectAsState()
             val remember by MergedSound.remember.collectAsState()
             MergedSoundExpanded(
                 sound = current.sound?.takeIf { AirSyncIslandPayload.soundKey(it) == itemKey },
                 remember = remember,
+                volume = volume,
+                canChoose = current.soundChanged.not() || MergedSound.current.value != null,
                 host = hostInfoState.value,
                 // The Island opens AirSync for a tap that nothing answers, which a near miss shouldn't do.
                 onTouch = { host?.keepAlive(itemKey) },

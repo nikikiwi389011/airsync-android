@@ -34,6 +34,7 @@ object AirSyncIslandPayload {
     private const val ASK_PRIORITY = 11
     private const val ICON_ID = "device"
     private const val SOUND_ICON_ID = "headphones"
+    private const val VOLUME_ICON_ID = "volume"
     private const val ICON_SIZE_PX = 96
     private const val HEIGHT_DP = 300
 
@@ -43,7 +44,7 @@ object AirSyncIslandPayload {
             IslandOptionPayload(OPTION_DISCONNECTED, context.getString(R.string.island_setting_disconnected_title), state.showWhenDisconnected),
         )
         val assets = HashMap<String, Bitmap>()
-        val sound = state.sound?.let { soundItem(context, it, assets) }
+        val sound = state.sound?.let { soundItem(context, it, state.macVolume, assets) }
         if (!state.connected && !(state.hasDevice && state.showWhenDisconnected)) {
             return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound), options = options), assets)
         }
@@ -84,16 +85,23 @@ object AirSyncIslandPayload {
         return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound, item), options = options), assets)
     }
 
-    private fun soundItem(context: Context, sound: MergedSound, assets: MutableMap<String, Bitmap>): IslandItemPayload {
+    private fun soundItem(context: Context, sound: MergedSound, volume: Int?, assets: MutableMap<String, Bitmap>): IslandItemPayload {
         bitmap(context, R.drawable.rounded_headphones_24)?.let { assets[SOUND_ICON_ID] = it }
         val asking = sound.state == MergedSound.State.ASK
+        val level = volume.takeIf { !asking }
+        if (level != null) {
+            bitmap(context, if (level == 0) R.drawable.rounded_volume_off_24 else R.drawable.rounded_volume_up_24)?.let { assets[VOLUME_ICON_ID] = it }
+        }
         val key = soundKey(sound)
         return IslandItemPayload(
             key = key,
             priority = SOUND_PRIORITY,
-            priorityOverride = if (asking) ASK_PRIORITY else null,
+            priorityOverride = if (asking || level != null) ASK_PRIORITY else null,
             compact = buildList {
-                add(IslandCellPayload(key = "$key.icon", iconId = SOUND_ICON_ID, tone = IslandTone.ACCENT))
+                add(IslandCellPayload(key = "$key.icon", iconId = if (level != null) VOLUME_ICON_ID else SOUND_ICON_ID, tone = IslandTone.ACCENT))
+                if (level != null) {
+                    add(IslandCellPayload(key = "$key.level", text = "$level%", level = level, tone = IslandTone.NONE))
+                }
                 if (asking) {
                     add(IslandCellPayload(key = "$key.text", text = context.getString(R.string.merged_sound_compact), tone = IslandTone.NONE))
                 }

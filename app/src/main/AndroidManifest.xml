@@ -351,6 +351,11 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
 
+        <!-- Cameras, as they use the volume keys themselves -->
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+
         <package android:name="com.google.ar.lens" />
         <package android:name="com.sameerasw.essentials" />
     </queries>
