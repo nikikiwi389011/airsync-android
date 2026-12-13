@@ -40,7 +40,6 @@ data class MergedSound(
             when {
                 state == State.SEPARATE -> R.string.merged_sound_separate
                 toPhone -> R.string.merged_sound_playing_mac
-                state == State.READY -> R.string.merged_sound_ready
                 mirror -> R.string.merged_sound_playing_mirror
                 else -> R.string.merged_sound_playing_phone
             }

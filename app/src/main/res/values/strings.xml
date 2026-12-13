@@ -193,7 +193,6 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="merged_sound_playing_mac">With your Mac\'s sound</string>
     <string name="merged_sound_playing_phone">With this phone\'s sound</string>
     <string name="merged_sound_playing_mirror">Playing this phone\'s sound on your Mac</string>
-    <string name="merged_sound_ready">Ready for this phone\'s sound</string>
     <string name="merged_sound_separate">Sound isn\'t merged</string>
     <string name="merged_sound_on_phone">On this phone</string>
     <string name="merged_sound_on_device">On %1$s</string>
