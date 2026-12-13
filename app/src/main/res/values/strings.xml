@@ -151,7 +151,7 @@
     <string name="label_device_discovery">Device discovery</string>
     <string name="label_ripple_animation">Ripple animation</string>
     <string name="accessibility_clipboard_label">AirSync Clipboard Sync</string>
-    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server. While sound is merged, AirSync also uses the volume keys to change the volume of the device with the headphones. It doesn\'t look at any other keys. While your Mac mirrors this phone with its screen off, AirSync also blocks touches and asks what to do instead.</string>
+    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server. While sound is merged, AirSync also uses the volume keys to change the volume of the device with the headphones. It doesn\'t look at any other keys. While your Mac mirrors this phone with its screen off, AirSync also blocks touches and asks what to do instead. It notices when you drag files, so you can drop them on the Island to send them to your Mac, and only reads the ones you drop there.</string>
     <string name="permission_clipboard_a11y_title">Background Clipboard Sync</string>
     <string name="permission_clipboard_a11y_desc">Recommended: sync copied text to your Mac automatically</string>
     <string name="permission_clipboard_a11y_explain">Android does not let apps read the clipboard in the background. With this optional Accessibility service enabled, AirSync can detect when you copy text in any app and send it to your Mac automatically. Without it, you can still send your clipboard using the share sheet, the Quick Settings tile or shortcuts.</string>
@@ -172,6 +172,9 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string-array name="clipboard_copied_words">
         <item>copied</item>
     </string-array>
+    <string name="file_drop_compact">Drop to send</string>
+    <string name="file_drop_title">Send to %1$s</string>
+    <string name="file_drop_text">Drop here to send</string>
     <string name="mirror_guard_title">Your Mac is using this phone</string>
     <string name="mirror_guard_text">The screen is off while it\'s mirrored. Showing it or ending mirroring locks this phone first.</string>
     <string name="mirror_guard_show">Show screen</string>

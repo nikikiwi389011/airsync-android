@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.sameerasw.airsync.data.local.DataStoreManager
+import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.mac.MacVolumeRelay
 import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.mac.MirrorGuard
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -34,6 +36,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     /** The Mac's screen is open, which already says what's merged. */
     private var macIsOpen = false
     private val soundIsOpen = MutableStateFlow(false)
+    private val dropIsOpen = MutableStateFlow(false)
+    private var dropper: Job? = null
 
     override fun onDestroy() {
         MergedSound.islandConnected.value = false
@@ -46,6 +50,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
         asked = null
         MergedSound.islandConnected.value = true
         val store = DataStoreManager.getInstance(applicationContext)
+        dropper?.cancel()
+        dropper = scope.launch { FileDrop.state.collectLatest { showDrop(host, it) } }
         publisher = scope.launch {
             val prefs = combine(
                 store.getIslandShowBattery(),
@@ -88,6 +94,10 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 next.copy(mirroring = shown)
             }.combine(soundIsOpen) { next, open ->
                 next.copy(soundOpen = open)
+            }.combine(FileDrop.state) { next, drop ->
+                next.copy(drop = drop)
+            }.combine(dropIsOpen) { next, open ->
+                next.copy(dropOpen = open)
             }.distinctUntilChanged().collect { next ->
                 state.value = next
                 val content = AirSyncIslandPayload.build(applicationContext, next)
@@ -95,6 +105,21 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 showQuestion(host, next.sound)
                 showChange(host, next.soundChanged)
             }
+        }
+    }
+
+    /** Opens while files are over the Island. */
+    private suspend fun showDrop(host: IslandHostHandle, drop: FileDrop.State?) {
+        val info = hostInfoState.value
+        FileDrop.setIsland(info?.cameraClearancePx ?: 0, (info?.cameraClearancePx ?: 0) + ((info?.density ?: 1f) * 76).toInt())
+        if (drop != FileDrop.State.OVER) {
+            if (dropIsOpen.value) host.collapse(AirSyncIslandPayload.DROP_KEY)
+            return
+        }
+        host.expand(AirSyncIslandPayload.DROP_KEY)
+        while (true) {
+            delay(1000)
+            host.keepAlive(AirSyncIslandPayload.DROP_KEY)
         }
     }
 
@@ -126,6 +151,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     override fun onHostDetached() {
         showsChange = false
         soundIsOpen.value = false
+        dropIsOpen.value = false
+        dropper?.cancel()
         MergedSound.islandConnected.value = false
         asked = null
         publisher?.cancel()
@@ -145,12 +172,26 @@ class AirSyncIslandService : ComposeIslandProviderService() {
 
     override fun hasExpandedContent(itemKey: String): Boolean = itemKey == AirSyncIslandPayload.ITEM_KEY ||
         itemKey == AirSyncIslandPayload.ASK_KEY || itemKey == AirSyncIslandPayload.SOUND_KEY ||
-        itemKey == AirSyncIslandPayload.MIRROR_KEY
+        itemKey == AirSyncIslandPayload.MIRROR_KEY || itemKey == AirSyncIslandPayload.DROP_KEY
 
     @Composable
     override fun ExpandedContent(itemKey: String) {
         val current by state.collectAsState()
         val volume by MacVolumeRelay.macLevel.collectAsState()
+        if (itemKey == AirSyncIslandPayload.DROP_KEY) {
+            DisposableEffect(Unit) {
+                dropIsOpen.value = true
+                onDispose { dropIsOpen.value = false }
+            }
+            FileDropExpanded(
+                macName = current.name,
+                over = current.drop == FileDrop.State.OVER,
+                host = hostInfoState.value,
+                onHeight = { host?.resize(itemKey, it) },
+                onSnapshot = { host?.snapshot(itemKey, it) },
+            )
+            return
+        }
         if (itemKey == AirSyncIslandPayload.MIRROR_KEY) {
             MirrorExpanded(
                 host = hostInfoState.value,

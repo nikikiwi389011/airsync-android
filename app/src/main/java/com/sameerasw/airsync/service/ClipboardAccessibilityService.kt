@@ -18,14 +18,18 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.mac.MacCompanion
 import com.sameerasw.airsync.mac.MacVolumeRelay
+import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.mac.MirrorGuard
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class ClipboardAccessibilityService : AccessibilityService() {
@@ -38,6 +42,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private var foregroundApp: String? = null
     private var keys: Job? = null
     private var touches: Job? = null
+    private var drops: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -50,6 +55,11 @@ class ClipboardAccessibilityService : AccessibilityService() {
         MirrorGuard.setService(this)
         touches?.cancel()
         touches = CoroutineScope(Dispatchers.Main).launch { MirrorGuard.wantsTouches.collect(::takeTouches) }
+        drops?.cancel()
+        drops = CoroutineScope(Dispatchers.Main).launch {
+            combine(MergedSound.islandConnected, WebSocketUtil.connectionState) { island, mac -> island && mac }
+                .distinctUntilChanged().collect { FileDrop.listen(if (it) this@ClipboardAccessibilityService else null) }
+        }
     }
 
     private fun takeTouches(on: Boolean) {
@@ -76,6 +86,8 @@ class ClipboardAccessibilityService : AccessibilityService() {
         keys?.cancel()
         touches?.cancel()
         MirrorGuard.setService(null)
+        drops?.cancel()
+        FileDrop.listen(null)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

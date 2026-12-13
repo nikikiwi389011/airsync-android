@@ -27,16 +27,20 @@ object AirSyncIslandPayload {
     const val ASK_KEY = "merge_sound"
     const val SOUND_KEY = "merged_sound"
     const val MIRROR_KEY = "mirroring"
+    const val DROP_KEY = "drop_file"
     const val OPTION_BATTERY = "battery"
     const val OPTION_DISCONNECTED = "disconnected"
 
     private const val PRIORITY = 58
     private const val SOUND_PRIORITY = 57
     private const val MIRROR_PRIORITY = 56
+    private const val DROP_PRIORITY = 55
+    private const val DROP_PRIORITY_OVERRIDE = 10
     private const val ASK_PRIORITY = 11
     private const val ICON_ID = "device"
     private const val SOUND_ICON_ID = "headphones"
     private const val MIRROR_ICON_ID = "mirror"
+    private const val DROP_ICON_ID = "drop"
     private const val VOLUME_ICON_ID = "volume"
     private const val ICON_SIZE_PX = 96
     private const val HEIGHT_DP = 300
@@ -50,9 +54,10 @@ object AirSyncIslandPayload {
         // Otherwise it's only shown with the Mac, so it doesn't take up space.
         val showsSound = state.sound?.state == MergedSound.State.ASK || state.soundChanged || state.soundOpen || state.macVolume != null
         val sound = state.sound?.takeIf { showsSound }?.let { soundItem(context, it, state.macVolume, assets) }
+        val drop = if (state.drop != null || state.dropOpen) dropItem(context, state, assets) else null
         val mirror = if (state.mirroring) mirrorItem(context, assets) else null
         if (!state.connected && !(state.hasDevice && state.showWhenDisconnected)) {
-            return AirSyncIslandContent(IslandPayload(items = listOfNotNull(mirror, sound), options = options), assets)
+            return AirSyncIslandContent(IslandPayload(items = listOfNotNull(drop, mirror, sound), options = options), assets)
         }
 
         val iconRes = MacModelMapper.getTileIconRes(state.name, state.model, state.deviceType)
@@ -88,7 +93,27 @@ object AirSyncIslandPayload {
                 onLongPress = IslandAction(IslandActionType.OPEN_APP),
             ),
         )
-        return AirSyncIslandContent(IslandPayload(items = listOfNotNull(mirror, sound, item), options = options), assets)
+        return AirSyncIslandContent(IslandPayload(items = listOfNotNull(drop, mirror, sound, item), options = options), assets)
+    }
+
+    private fun dropItem(context: Context, state: AirSyncIslandState, assets: MutableMap<String, Bitmap>): IslandItemPayload {
+        bitmap(context, R.drawable.ic_laptop_24)?.let { assets[DROP_ICON_ID] = it }
+        return IslandItemPayload(
+            key = DROP_KEY,
+            priority = DROP_PRIORITY,
+            priorityOverride = DROP_PRIORITY_OVERRIDE,
+            compact = listOf(
+                IslandCellPayload(key = "$DROP_KEY.icon", iconId = DROP_ICON_ID, tone = IslandTone.ACCENT),
+                IslandCellPayload(key = "$DROP_KEY.text", text = context.getString(R.string.file_drop_compact), tone = IslandTone.NONE),
+            ),
+            // Still there while it closes.
+            compactVisible = state.drop != null,
+            hidesOthers = true,
+            expanded = IslandExpandedPayload(heightDp = 120),
+            line = IslandLinePayload(
+                start = context.getString(R.string.file_drop_compact), end = state.name, iconId = DROP_ICON_ID, tone = IslandTone.ACCENT,
+            ),
+        )
     }
 
     private fun mirrorItem(context: Context, assets: MutableMap<String, Bitmap>): IslandItemPayload {

@@ -1,0 +1,200 @@
+package com.sameerasw.airsync.mac
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipDescription
+import android.content.ContentResolver
+import android.graphics.PixelFormat
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcel
+import android.util.Log
+import android.view.DragEvent
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import com.sameerasw.airsync.presentation.ui.activities.QuickShareSendActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Sends files to the Mac that are dragged from any app to Essentials' Island.
+ *
+ * Android tells every window about a drag, so an invisible one of AirSync's accessibility service waits for files.
+ * While they're dragged, another one lies on top of the Island and takes the drop. Only an activity gets to read
+ * what was dropped, so it's passed on to [QuickShareSendActivity]. Main thread only.
+ */
+object FileDrop {
+    private const val TAG = "FileDrop"
+    private const val RAISE_MS = 700L
+    private val main = Handler(Looper.getMainLooper())
+
+    enum class State {
+        /** Files are being dragged. */
+        DRAGGING,
+
+        /** They're over the Island. */
+        OVER
+    }
+
+    private val mutableState = MutableStateFlow<State?>(null)
+    val state: StateFlow<State?> = mutableState
+
+    /** How far down the Island reaches, in pixels, and how far it does once it's open. */
+    private var compactBottom = 0
+    private var expandedBottom = 0
+
+    private var service: AccessibilityService? = null
+    private var listener: View? = null
+    private var target: View? = null
+    private var dropped: DragEvent? = null
+
+    private val raise = Runnable {
+        // The Island's own window can have come up after it.
+        val old = target ?: return@Runnable
+        addTarget()
+        remove(old)
+    }
+
+    /** Null while the Island or the Mac isn't there. */
+    internal fun listen(next: AccessibilityService?) {
+        if (next === service) return
+        stop()
+        listener?.let(::remove)
+        listener = null
+        service = next
+        if (next == null) return
+        listener = View(next).also { view ->
+            view.setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> if (isFile(event)) start()
+                    DragEvent.ACTION_DRAG_ENDED -> stop()
+                }
+                true
+            }
+            if (!add(view, params(1, 1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE))) listener = null
+        }
+    }
+
+    internal fun setIsland(compactBottom: Int, expandedBottom: Int) {
+        if (this.compactBottom == compactBottom && this.expandedBottom == expandedBottom) return
+        this.compactBottom = compactBottom
+        this.expandedBottom = expandedBottom
+        resize()
+    }
+
+    /** What was dropped last. Only once. */
+    internal fun take(): DragEvent? = dropped.also { dropped = null }
+
+    internal fun uris(event: DragEvent): List<Uri> {
+        val clip = event.clipData ?: return emptyList()
+        // Not file paths: they'd be read as AirSync itself.
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+    }
+
+    /** Text is dragged far more often, mostly within an app. */
+    private fun isFile(event: DragEvent): Boolean {
+        val description: ClipDescription = event.clipDescription ?: return false
+        val types = (0 until description.mimeTypeCount).map(description::getMimeType)
+        Log.d(TAG, "Drag of $types")
+        return types.any { !it.startsWith("text/plain") && !it.startsWith("text/html") && !it.contains("vnd.android.") }
+    }
+
+    private fun start() {
+        mutableState.value = State.DRAGGING
+        addTarget()
+        main.removeCallbacks(raise)
+        main.postDelayed(raise, RAISE_MS)
+    }
+
+    private fun stop() {
+        main.removeCallbacks(raise)
+        mutableState.value = null
+        target?.let(::remove)
+        target = null
+    }
+
+    private fun addTarget() {
+        val service = service ?: return
+        val view = View(service)
+        view.setOnDragListener { _, event -> target !== view || onDrag(event) }
+        if (add(view, targetParams())) target = view
+    }
+
+    private fun onDrag(event: DragEvent): Boolean {
+        when (event.action) {
+            DragEvent.ACTION_DRAG_ENTERED -> setOver(true)
+            DragEvent.ACTION_DRAG_EXITED -> setOver(false)
+            DragEvent.ACTION_DROP -> return drop(event)
+        }
+        return true
+    }
+
+    private fun setOver(over: Boolean) {
+        if (mutableState.value == null) return
+        mutableState.value = if (over) State.OVER else State.DRAGGING
+        resize()
+    }
+
+    private fun drop(event: DragEvent): Boolean {
+        val service = service ?: return false
+        if (uris(event).isEmpty()) {
+            Log.w(TAG, "Nothing that can be sent was dropped")
+            return false
+        }
+        // Android reuses the event once this returns, but it carries the permission to read the files.
+        val parcel = Parcel.obtain()
+        dropped = try {
+            event.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            DragEvent.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
+        return try {
+            QuickShareSendActivity.sendDropped(service)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Couldn't open the sender", e)
+            dropped = null
+            false
+        }
+    }
+
+    private fun targetParams(): WindowManager.LayoutParams {
+        val density = service?.resources?.displayMetrics?.density ?: 1f
+        val bottom = maxOf(compactBottom, if (state.value == State.OVER) expandedBottom else 0)
+        return params(WindowManager.LayoutParams.MATCH_PARENT, bottom + (24 * density).toInt(), 0)
+    }
+
+    private fun resize() {
+        val view = target ?: return
+        runCatching { windows()?.updateViewLayout(view, targetParams()) }
+    }
+
+    private fun params(width: Int, height: Int, flags: Int) = WindowManager.LayoutParams(
+        width, height,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+
+    private fun windows() = service?.getSystemService(WindowManager::class.java)
+
+    private fun add(view: View, params: WindowManager.LayoutParams): Boolean = try {
+        windows()?.addView(view, params) != null
+    } catch (e: Exception) {
+        Log.w(TAG, "Couldn't add a window", e)
+        false
+    }
+
+    private fun remove(view: View) {
+        // Not in the middle of its own event.
+        val windows = windows()
+        main.post { runCatching { windows?.removeViewImmediate(view) } }
+    }
+}

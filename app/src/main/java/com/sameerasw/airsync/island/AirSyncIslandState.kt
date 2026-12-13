@@ -1,5 +1,6 @@
 package com.sameerasw.airsync.island
 
+import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.mac.MergedSound
 
 data class AirSyncIslandState(
@@ -21,4 +22,7 @@ data class AirSyncIslandState(
     val macVolume: Int? = null,
     /** The Mac mirrors this phone, whose screen was turned back on here. */
     val mirroring: Boolean = false,
+    /** Files are being dragged, which could be dropped here. */
+    val drop: FileDrop.State? = null,
+    val dropOpen: Boolean = false,
 )

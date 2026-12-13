@@ -52,6 +52,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel
 import com.sameerasw.airsync.service.OutboundQuickShareService
 import com.sameerasw.airsync.ui.theme.AirSyncTheme
@@ -75,7 +76,7 @@ class QuickShareSendActivity : ComponentActivity() {
         )
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        val uris = extractUris(intent)
+        val uris = if (intent?.action == ACTION_DROPPED) droppedUris() else extractUris(intent)
         val sharedText = if (uris.isEmpty()) intent?.getStringExtra(Intent.EXTRA_TEXT) else null
 
         setContent {
@@ -92,6 +93,23 @@ class QuickShareSendActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /** They can be read until this is destroyed. */
+    private fun droppedUris(): List<Uri> {
+        val event = FileDrop.take() ?: return emptyList()
+        requestDragAndDropPermissions(event)
+        return FileDrop.uris(event)
+    }
+
+    companion object {
+        private const val ACTION_DROPPED = "com.sameerasw.airsync.SEND_DROPPED"
+
+        /** Sends what [FileDrop] got. */
+        internal fun sendDropped(context: Context) = context.startActivity(
+            Intent(context, QuickShareSendActivity::class.java).setAction(ACTION_DROPPED)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        )
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
