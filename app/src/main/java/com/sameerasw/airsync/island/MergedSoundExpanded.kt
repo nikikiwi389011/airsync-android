@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import com.sameerasw.island.sdk.compose.islandSnapshot
 fun MergedSoundExpanded(
     sound: MergedSound?,
     remember: Boolean,
+    macName: String,
     /** The Mac's, while it plays the phone's sound. */
     volume: Int?,
     /** False once the headphones are gone. */
@@ -85,7 +87,7 @@ fun MergedSoundExpanded(
             .padding(horizontal = sidePadding)
             .padding(top = clearTop + 8.dp, bottom = 16.dp),
     ) {
-        MergedSoundStatus(shown, volume, canChoose, accent, onChoose)
+        MergedSoundStatus(shown, macName, volume, canChoose, accent, onChoose)
         if (asking) {
             if (shown.name != null) {
                 Row(
@@ -126,6 +128,7 @@ fun MergedSoundExpanded(
 @Composable
 fun MergedSoundStatus(
     sound: MergedSound,
+    macName: String,
     volume: Int?,
     canChoose: Boolean,
     accent: Color,
@@ -135,19 +138,41 @@ fun MergedSoundStatus(
     val context = LocalContext.current
     val asking = sound.state == MergedSound.State.ASK
     Column(modifier) {
+        // Not if the headphones are gone.
+        val place = if (!asking && canChoose) sound.place(context, macName) else null
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
+            Box {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
+                }
+                if (place != null) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp).size(20.dp).clip(CircleShape).background(accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24),
+                            null, Modifier.size(12.dp), tint = inkOn(accent),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 IslandText(if (asking) stringResource(R.string.merged_sound_ask) else sound.title(context), 16, FontWeight.SemiBold)
+                if (place != null) IslandText(place, 13)
                 IslandText(sound.text(context), 13, color = Color.White.copy(alpha = 0.7f))
             }
             if (!asking && canChoose) {
                 Spacer(Modifier.width(12.dp))
                 val merged = sound.state != MergedSound.State.SEPARATE
-                Pill(stringResource(if (merged) R.string.merged_sound_stop else R.string.merged_sound_merge), onClick = { onChoose(!merged) })
+                Pill(stringResource(
+                    when {
+                        !merged -> R.string.merged_sound_merge
+                        sound.mirror -> R.string.merged_sound_stop
+                        else -> R.string.merged_sound_unmerge
+                    }
+                ), onClick = { onChoose(!merged) })
             }
         }
         if (!asking && volume != null) {
@@ -166,10 +191,10 @@ fun MergedSoundStatus(
     }
 }
 
-private fun inkOn(color: Color) = if (color.luminance() > 0.5f) Color.Black else Color.White
+internal fun inkOn(color: Color) = if (color.luminance() > 0.5f) Color.Black else Color.White
 
 @Composable
-private fun Pill(
+internal fun Pill(
     label: String,
     modifier: Modifier = Modifier,
     background: Color = Color.White.copy(alpha = 0.12f),
@@ -189,7 +214,7 @@ private fun Pill(
 }
 
 @Composable
-private fun IslandText(
+internal fun IslandText(
     text: String,
     size: Int,
     weight: FontWeight = FontWeight.Medium,

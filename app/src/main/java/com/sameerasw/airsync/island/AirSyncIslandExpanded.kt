@@ -125,9 +125,19 @@ fun AirSyncIslandExpanded(
                     }
                 }
             }
-            if (state.connected && sound != null && sound.state != MergedSound.State.ASK) {
+            if (state.connected && state.mirroring) {
+                MirrorStatus(
+                    accent = host?.accent?.let { Color(it) } ?: Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = null, indication = null, onClick = onTouch)
+                        .padding(horizontal = sidePadding)
+                        .padding(top = 16.dp, bottom = 6.dp),
+                )
+            } else if (state.connected && sound != null && sound.state != MergedSound.State.ASK) {
                 MergedSoundStatus(
                     sound = sound,
+                    macName = state.name,
                     volume = volume,
                     canChoose = true,
                     accent = host?.accent?.let { Color(it) } ?: Color.White,

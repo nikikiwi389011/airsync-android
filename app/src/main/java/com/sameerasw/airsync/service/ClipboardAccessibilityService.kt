@@ -12,12 +12,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.mac.MacCompanion
 import com.sameerasw.airsync.mac.MacVolumeRelay
+import com.sameerasw.airsync.mac.MirrorGuard
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
     private var copiedWords = emptyList<String>()
     private var foregroundApp: String? = null
     private var keys: Job? = null
+    private var touches: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -42,7 +46,20 @@ class ClipboardAccessibilityService : AccessibilityService() {
         // Only looks at key presses while sound is merged.
         keys?.cancel()
         keys = CoroutineScope(Dispatchers.Main).launch { MacVolumeRelay.wantsKeys.collect(::filterKeys) }
+        // Only takes touches while the Mac keeps this screen off.
+        MirrorGuard.setService(this)
+        touches?.cancel()
+        touches = CoroutineScope(Dispatchers.Main).launch { MirrorGuard.wantsTouches.collect(::takeTouches) }
     }
+
+    private fun takeTouches(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 34) return
+        val info = serviceInfo ?: return
+        info.motionEventSources = if (on) InputDevice.SOURCE_TOUCHSCREEN else 0
+        serviceInfo = info
+    }
+
+    override fun onMotionEvent(event: MotionEvent) = MirrorGuard.onTouch(event)
 
     private fun filterKeys(on: Boolean) {
         val info = serviceInfo ?: return
@@ -57,6 +74,8 @@ class ClipboardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         keys?.cancel()
+        touches?.cancel()
+        MirrorGuard.setService(null)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

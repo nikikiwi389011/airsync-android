@@ -151,7 +151,7 @@
     <string name="label_device_discovery">Device discovery</string>
     <string name="label_ripple_animation">Ripple animation</string>
     <string name="accessibility_clipboard_label">AirSync Clipboard Sync</string>
-    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server. While sound is merged, AirSync also uses the volume keys to change the volume of the device with the headphones. It doesn\'t look at any other keys.</string>
+    <string name="accessibility_clipboard_description">Lets AirSync notice when you copy text in other apps so it can send it to your paired Mac, even while AirSync is in the background. AirSync only reacts to copy actions and reads the clipboard at that moment. It does not read screen content, record what you type, or collect any other data. Clipboard text is sent only to your own paired Mac over your encrypted local connection and is never uploaded to any server. While sound is merged, AirSync also uses the volume keys to change the volume of the device with the headphones. It doesn\'t look at any other keys. While your Mac mirrors this phone with its screen off, AirSync also blocks touches and asks what to do instead.</string>
     <string name="permission_clipboard_a11y_title">Background Clipboard Sync</string>
     <string name="permission_clipboard_a11y_desc">Recommended: sync copied text to your Mac automatically</string>
     <string name="permission_clipboard_a11y_explain">Android does not let apps read the clipboard in the background. With this optional Accessibility service enabled, AirSync can detect when you copy text in any app and send it to your Mac automatically. Without it, you can still send your clipboard using the share sheet, the Quick Settings tile or shortcuts.</string>
@@ -172,6 +172,14 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string-array name="clipboard_copied_words">
         <item>copied</item>
     </string-array>
+    <string name="mirror_guard_title">Your Mac is using this phone</string>
+    <string name="mirror_guard_text">The screen is off while it\'s mirrored. Showing it or ending mirroring locks this phone first.</string>
+    <string name="mirror_guard_show">Show screen</string>
+    <string name="mirror_guard_end">End mirroring</string>
+    <string name="mirror_guard_keep">Keep screen off</string>
+    <string name="mirror_island_title">Screen mirroring</string>
+    <string name="mirror_island_text">Your Mac is mirroring this phone</string>
+    <string name="mirror_island_screen_off">Turn screen off</string>
     <string name="merged_sound_ask">Merge sound?</string>
     <string name="merged_sound_ask_phone">Play your Mac\'s sound through %1$s, along with this phone\'s.</string>
     <string name="merged_sound_ask_mac">Play this phone\'s sound through %1$s, along with your Mac\'s.</string>
@@ -182,10 +190,15 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="merged_sound_remember_off">Remember: off</string>
     <string name="merged_sound_cant_remember">AirSync can\'t tell wired headphones apart, so it asks every time.</string>
     <string name="merged_sound_wired">Wired headphones</string>
-    <string name="merged_sound_playing_mac">Playing your Mac\'s sound</string>
-    <string name="merged_sound_playing_phone">Playing this phone\'s sound on your Mac</string>
+    <string name="merged_sound_playing_mac">With your Mac\'s sound</string>
+    <string name="merged_sound_playing_phone">With this phone\'s sound</string>
+    <string name="merged_sound_playing_mirror">Playing this phone\'s sound on your Mac</string>
     <string name="merged_sound_ready">Ready for this phone\'s sound</string>
     <string name="merged_sound_separate">Sound isn\'t merged</string>
+    <string name="merged_sound_on_phone">On this phone</string>
+    <string name="merged_sound_on_device">On %1$s</string>
+    <string name="merged_sound_your_mac">your Mac</string>
+    <string name="merged_sound_unmerge">Unmerge</string>
     <string name="merged_sound_stop">Stop</string>
     <string name="merged_sound_mirror">Screen mirroring</string>
     <string name="merged_sound_volume">Mac volume %1$d%%</string>

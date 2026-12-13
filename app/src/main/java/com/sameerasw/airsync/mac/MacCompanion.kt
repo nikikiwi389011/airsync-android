@@ -1,5 +1,6 @@
 package com.sameerasw.airsync.mac
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,6 +10,7 @@ import android.media.AudioManager
 import android.media.session.MediaController
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -24,13 +26,13 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Extra things the Mac shows and controls while connected over Wi-Fi: Do Not Disturb, ringing the phone to
- * find it, Essentials' Island, and merging both devices' sound. Lives as long as AirSyncService. Main thread
+ * Extra things the Mac shows and controls while connected over Wi-Fi: Do Not Disturb, being locked, ringing the phone to
+ * find it, Essentials' Island, mirroring with this screen off, and merging both devices' sound. Lives as long as AirSyncService. Main thread
  * only, unless noted.
  *
  * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`,
- * `audioAnswer` and `audioVolume`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
- * `audioStatus` and `macVolume`.
+ * `audioAnswer`, `audioVolume` and `mirrorTouch`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
+ * `audioStatus`, `macVolume` and `mirrorScreen`.
  */
 object MacCompanion {
     private const val TAG = "MacCompanion"
@@ -57,7 +59,7 @@ object MacCompanion {
     // Called from any thread, and more than once for the same connection.
     private val connectionListener: (Boolean) -> Unit = { main.post(::update) }
 
-    private val dndReceiver = object : BroadcastReceiver() {
+    private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = sendState()
     }
 
@@ -90,7 +92,7 @@ object MacCompanion {
         scope?.cancel()
         scope = null
         if (connected) {
-            app.unregisterReceiver(dndReceiver)
+            app.unregisterReceiver(stateReceiver)
             audioOutput?.stop()
         }
         connected = false
@@ -98,6 +100,7 @@ object MacCompanion {
         volumeRelay?.playsMac = false
         volumeRelay = null
         MergedSound.update(null)
+        MirrorGuard.setScreenOff(off = false, shown = false)
         soundOnMac = false
         macWaits = false
         endHold()
@@ -116,11 +119,16 @@ object MacCompanion {
         if (now != connected) {
             connected = now
             if (now) {
-                app.registerReceiver(dndReceiver, IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED))
+                app.registerReceiver(stateReceiver, IntentFilter().apply {
+                    addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                })
                 sendState()
                 audioOutput?.start()
             } else {
-                app.unregisterReceiver(dndReceiver)
+                app.unregisterReceiver(stateReceiver)
                 audioOutput?.stop()
                 stopAudio(null)
                 // Its sound is about to come out of the phone's speaker.
@@ -130,6 +138,7 @@ object MacCompanion {
                 endHold()
                 volumeRelay?.stop()
                 MergedSound.update(null)
+                MirrorGuard.disconnected()
             }
         }
         if (connected && islandEnabled) island?.start() else island?.stop()
@@ -182,6 +191,11 @@ object MacCompanion {
             if (soundOnMac && !macWaits) volumeRelay?.start() else volumeRelay?.stop()
             if (data.optBoolean("pause")) context?.let(MediaControlUtil::pauseAll)
         }
+    }
+
+    /** Any thread. The Mac turned this screen off or on while mirroring it. */
+    fun mirrorScreen(data: JSONObject) {
+        main.post { if (connected) MirrorGuard.setScreenOff(data.optBoolean("off"), data.optBoolean("shown")) }
     }
 
     /** Any thread. */
@@ -263,7 +277,13 @@ object MacCompanion {
         val filter = app.getSystemService(NotificationManager::class.java).currentInterruptionFilter
         val dnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
                 filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
-        send("phoneState", JSONObject().put("dnd", dnd).put("ringing", finder?.ringing == true))
+        send(
+            "phoneState", JSONObject()
+                .put("dnd", dnd)
+                .put("ringing", finder?.ringing == true)
+                .put("awake", app.getSystemService(PowerManager::class.java).isInteractive)
+                .put("locked", app.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+        )
     }
 
     internal fun send(type: String, data: JSONObject) {

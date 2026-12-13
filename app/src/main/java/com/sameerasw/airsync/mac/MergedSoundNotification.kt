@@ -29,7 +29,7 @@ internal class MergedSoundNotification(private val context: Context) {
         )
         try {
             combine(
-                MergedSound.current, MergedSound.remember, MergedSound.islandConnected, MacVolumeRelay.macLevel
+                MergedSound.shown, MergedSound.remember, MergedSound.islandConnected, MacVolumeRelay.macLevel
             ) { sound, remember, island, volume ->
                 if (island) Triple(null, false, null) else Triple(sound, remember, volume)
             }.distinctUntilChanged().conflate().collect { (sound, remember, volume) ->
@@ -58,7 +58,7 @@ internal class MergedSoundNotification(private val context: Context) {
                 if (sound == null) manager.cancel(POPUP_ID)
                 else manager.notify(
                     POPUP_ID,
-                    builder(POPUP_CHANNEL, sound.title(context), sound.text(context))
+                    builder(POPUP_CHANNEL, sound.title(context), status(sound))
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setTimeoutAfter(MergedSound.POPUP_MS + 1000)
                         .build()
@@ -74,9 +74,8 @@ internal class MergedSoundNotification(private val context: Context) {
         if (shown == null || shown.state == MergedSound.State.ASK) manager.cancel(STATUS_ID)
         if (shown == null) return
 
-        val text = shown.text(context)
         if (shown.state == MergedSound.State.ASK) {
-            val builder = builder(ASK_CHANNEL, context.getString(R.string.merged_sound_ask), text)
+            val builder = builder(ASK_CHANNEL, context.getString(R.string.merged_sound_ask), shown.text(context))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .addAction(0, context.getString(R.string.merged_sound_merge), button(NotificationActionReceiver.ACTION_SOUND_MERGE))
                 .addAction(0, context.getString(R.string.merged_sound_dont), button(NotificationActionReceiver.ACTION_SOUND_SEPARATE))
@@ -88,14 +87,20 @@ internal class MergedSoundNotification(private val context: Context) {
             )
             manager.notify(ASK_ID, builder.build())
         } else {
-            val builder = builder(STATUS_CHANNEL, shown.title(context), text)
+            val builder = builder(STATUS_CHANNEL, shown.title(context), status(shown))
                 .setOngoing(true)
-                .addAction(0, context.getString(R.string.merged_sound_stop), button(NotificationActionReceiver.ACTION_SOUND_SEPARATE))
+                .addAction(0, context.getString(if (shown.mirror) R.string.merged_sound_stop else R.string.merged_sound_unmerge), button(NotificationActionReceiver.ACTION_SOUND_SEPARATE))
             if (volume != null) {
                 builder.setSubText(context.getString(R.string.merged_sound_volume, volume)).setProgress(100, volume, false)
             }
             manager.notify(STATUS_ID, builder.build())
         }
+    }
+
+    private fun status(sound: MergedSound): String {
+        // What just stopped can be gone.
+        val place = if (MergedSound.current.value == null) null else sound.place(context, null)
+        return listOfNotNull(place, sound.text(context)).joinToString("\n")
     }
 
     private fun builder(channel: String, title: String, text: String) =

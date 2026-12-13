@@ -15,6 +15,10 @@ data class AirSyncIslandState(
     val sound: MergedSound? = null,
     /** Merging just started or stopped. */
     val soundChanged: Boolean = false,
+    /** What's merged is open by itself, rather than with the Mac. */
+    val soundOpen: Boolean = false,
     /** The Mac's volume, for a moment after the phone changed it. */
     val macVolume: Int? = null,
+    /** The Mac mirrors this phone, whose screen was turned back on here. */
+    val mirroring: Boolean = false,
 )

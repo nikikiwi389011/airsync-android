@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.mac.MacVolumeRelay
 import com.sameerasw.airsync.mac.MergedSound
+import com.sameerasw.airsync.mac.MirrorGuard
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.MacRemoteActions
 import com.sameerasw.airsync.utils.WebSocketUtil
@@ -32,6 +33,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     private var showsChange = false
     /** The Mac's screen is open, which already says what's merged. */
     private var macIsOpen = false
+    private val soundIsOpen = MutableStateFlow(false)
 
     override fun onDestroy() {
         MergedSound.islandConnected.value = false
@@ -50,7 +52,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 store.getIslandShowWhenDisconnected(),
             ) { showBattery, showDisconnected -> showBattery to showDisconnected }
             val sounds = combine(
-                MergedSound.current,
+                MergedSound.shown,
                 MacVolumeRelay.macLevel,
                 MacVolumeRelay.isChanging,
                 MergedSound.popup,
@@ -82,6 +84,10 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                     soundChanged = changed,
                     macVolume = volume,
                 )
+            }.combine(MirrorGuard.shown) { next, shown ->
+                next.copy(mirroring = shown)
+            }.combine(soundIsOpen) { next, open ->
+                next.copy(soundOpen = open)
             }.distinctUntilChanged().collect { next ->
                 state.value = next
                 val content = AirSyncIslandPayload.build(applicationContext, next)
@@ -119,6 +125,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
 
     override fun onHostDetached() {
         showsChange = false
+        soundIsOpen.value = false
         MergedSound.islandConnected.value = false
         asked = null
         publisher?.cancel()
@@ -137,17 +144,32 @@ class AirSyncIslandService : ComposeIslandProviderService() {
     }
 
     override fun hasExpandedContent(itemKey: String): Boolean = itemKey == AirSyncIslandPayload.ITEM_KEY ||
-        itemKey == AirSyncIslandPayload.ASK_KEY || itemKey == AirSyncIslandPayload.SOUND_KEY
+        itemKey == AirSyncIslandPayload.ASK_KEY || itemKey == AirSyncIslandPayload.SOUND_KEY ||
+        itemKey == AirSyncIslandPayload.MIRROR_KEY
 
     @Composable
     override fun ExpandedContent(itemKey: String) {
         val current by state.collectAsState()
         val volume by MacVolumeRelay.macLevel.collectAsState()
+        if (itemKey == AirSyncIslandPayload.MIRROR_KEY) {
+            MirrorExpanded(
+                host = hostInfoState.value,
+                onTouch = { host?.keepAlive(itemKey) },
+                onHeight = { host?.resize(itemKey, it) },
+                onSnapshot = { host?.snapshot(itemKey, it) },
+            )
+            return
+        }
         if (itemKey != AirSyncIslandPayload.ITEM_KEY) {
+            DisposableEffect(Unit) {
+                soundIsOpen.value = true
+                onDispose { soundIsOpen.value = false }
+            }
             val remember by MergedSound.remember.collectAsState()
             MergedSoundExpanded(
                 sound = current.sound?.takeIf { AirSyncIslandPayload.soundKey(it) == itemKey },
                 remember = remember,
+                macName = current.name,
                 volume = volume,
                 canChoose = current.soundChanged.not() || MergedSound.current.value != null,
                 host = hostInfoState.value,
@@ -170,7 +192,7 @@ class AirSyncIslandService : ComposeIslandProviderService() {
             macIsOpen = true
             onDispose { macIsOpen = false }
         }
-        val sound by MergedSound.current.collectAsState()
+        val sound by MergedSound.shown.collectAsState(null)
         AirSyncIslandExpanded(
             state = current,
             sound = sound,

@@ -3,9 +3,11 @@ package com.sameerasw.airsync.mac
 import android.content.Context
 import com.sameerasw.airsync.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -39,14 +41,28 @@ data class MergedSound(
                 state == State.SEPARATE -> R.string.merged_sound_separate
                 toPhone -> R.string.merged_sound_playing_mac
                 state == State.READY -> R.string.merged_sound_ready
+                mirror -> R.string.merged_sound_playing_mirror
                 else -> R.string.merged_sound_playing_phone
             }
+        )
+    }
+
+    /** Which device the headphones are connected to, or null if it isn't about headphones. */
+    fun place(context: Context, macName: String?): String? = when {
+        mirror -> null
+        toPhone -> context.getString(R.string.merged_sound_on_phone)
+        else -> context.getString(
+            R.string.merged_sound_on_device, macName?.takeIf { it.isNotBlank() } ?: context.getString(R.string.merged_sound_your_mac)
         )
     }
 
     companion object {
         private val mutableCurrent = MutableStateFlow<MergedSound?>(null)
         val current: StateFlow<MergedSound?> = mutableCurrent
+
+        /** True while AirSync on the Mac mirrors this phone. Questions still show then. */
+        private val hidden = MutableStateFlow(false)
+        val shown: Flow<MergedSound?> = combine(current, hidden) { sound, hidden -> sound?.takeIf { !hidden || it.state == State.ASK } }
 
         private val mutablePopup = MutableStateFlow<MergedSound?>(null)
         /** Set for a moment when merging starts or stops. */
@@ -55,7 +71,9 @@ data class MergedSound(
         internal suspend fun runPopup() {
             var last: MergedSound? = null
             val merged = current.map { sound -> sound?.takeIf { it.state == State.PLAYING || it.state == State.READY } }
-            merged.distinctUntilChangedBy { it?.connection }.collectLatest { next ->
+            combine(merged, hidden, ::Pair).distinctUntilChangedBy { (next, hidden) -> next?.connection to hidden }.collectLatest { (next, hidden) ->
+                // Says afterwards what's different.
+                if (hidden) return@collectLatest
                 // Long enough that a quick restart doesn't count.
                 delay(700)
                 if (next?.connection == last?.connection) return@collectLatest
@@ -82,6 +100,7 @@ data class MergedSound(
 
         /** Null when disconnected from the Mac. */
         internal fun update(data: JSONObject?) {
+            hidden.value = data?.optBoolean("hidden") == true
             val state = when (data?.optString("state")) {
                 "ask" -> State.ASK
                 "playing" -> State.PLAYING

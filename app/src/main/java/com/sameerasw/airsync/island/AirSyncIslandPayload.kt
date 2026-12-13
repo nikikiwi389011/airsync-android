@@ -26,14 +26,17 @@ object AirSyncIslandPayload {
     const val ITEM_KEY = "mac"
     const val ASK_KEY = "merge_sound"
     const val SOUND_KEY = "merged_sound"
+    const val MIRROR_KEY = "mirroring"
     const val OPTION_BATTERY = "battery"
     const val OPTION_DISCONNECTED = "disconnected"
 
     private const val PRIORITY = 58
     private const val SOUND_PRIORITY = 57
+    private const val MIRROR_PRIORITY = 56
     private const val ASK_PRIORITY = 11
     private const val ICON_ID = "device"
     private const val SOUND_ICON_ID = "headphones"
+    private const val MIRROR_ICON_ID = "mirror"
     private const val VOLUME_ICON_ID = "volume"
     private const val ICON_SIZE_PX = 96
     private const val HEIGHT_DP = 300
@@ -44,9 +47,12 @@ object AirSyncIslandPayload {
             IslandOptionPayload(OPTION_DISCONNECTED, context.getString(R.string.island_setting_disconnected_title), state.showWhenDisconnected),
         )
         val assets = HashMap<String, Bitmap>()
-        val sound = state.sound?.let { soundItem(context, it, state.macVolume, assets) }
+        // Otherwise it's only shown with the Mac, so it doesn't take up space.
+        val showsSound = state.sound?.state == MergedSound.State.ASK || state.soundChanged || state.soundOpen || state.macVolume != null
+        val sound = state.sound?.takeIf { showsSound }?.let { soundItem(context, it, state.macVolume, assets) }
+        val mirror = if (state.mirroring) mirrorItem(context, assets) else null
         if (!state.connected && !(state.hasDevice && state.showWhenDisconnected)) {
-            return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound), options = options), assets)
+            return AirSyncIslandContent(IslandPayload(items = listOfNotNull(mirror, sound), options = options), assets)
         }
 
         val iconRes = MacModelMapper.getTileIconRes(state.name, state.model, state.deviceType)
@@ -82,7 +88,23 @@ object AirSyncIslandPayload {
                 onLongPress = IslandAction(IslandActionType.OPEN_APP),
             ),
         )
-        return AirSyncIslandContent(IslandPayload(items = listOfNotNull(sound, item), options = options), assets)
+        return AirSyncIslandContent(IslandPayload(items = listOfNotNull(mirror, sound, item), options = options), assets)
+    }
+
+    private fun mirrorItem(context: Context, assets: MutableMap<String, Bitmap>): IslandItemPayload {
+        bitmap(context, R.drawable.ic_cast_24)?.let { assets[MIRROR_ICON_ID] = it }
+        return IslandItemPayload(
+            key = MIRROR_KEY,
+            priority = MIRROR_PRIORITY,
+            compact = listOf(IslandCellPayload(key = "$MIRROR_KEY.icon", iconId = MIRROR_ICON_ID, tone = IslandTone.ACCENT)),
+            expanded = IslandExpandedPayload(heightDp = 160),
+            line = IslandLinePayload(
+                start = context.getString(R.string.mirror_island_title),
+                end = context.getString(R.string.mirror_island_text),
+                iconId = MIRROR_ICON_ID,
+                tone = IslandTone.ACCENT,
+            ),
+        )
     }
 
     private fun soundItem(context: Context, sound: MergedSound, volume: Int?, assets: MutableMap<String, Bitmap>): IslandItemPayload {
@@ -106,8 +128,8 @@ object AirSyncIslandPayload {
                     add(IslandCellPayload(key = "$key.text", text = context.getString(R.string.merged_sound_compact), tone = IslandTone.NONE))
                 }
             },
-            // Still there to merge again, without taking up space.
-            compactVisible = sound.state != MergedSound.State.SEPARATE,
+            // Opens by itself for a moment when it changes.
+            compactVisible = asking || level != null,
             expanded = IslandExpandedPayload(heightDp = if (asking) 220 else 140),
             line = IslandLinePayload(
                 start = if (asking) context.getString(R.string.merged_sound_ask) else sound.title(context),
