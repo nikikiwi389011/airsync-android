@@ -32,17 +32,8 @@ class AdbMdnsDiscovery(context: Context) {
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 Log.d(TAG, "Service found: ${serviceInfo.serviceName}")
 
-                synchronized(discoveredServices) {
-                    if (discoveredServices.any { it.serviceName == serviceInfo.serviceName }) {
-                        Log.d(
-                            TAG,
-                            "Service ${serviceInfo.serviceName} already discovered, skipping resolve"
-                        )
-                        return
-                    }
-                }
-
-                // Resolve the service to get host and port information
+                // Resolve the service to get host and port information. Also if it's known already, as the port
+                // changes whenever wireless debugging restarts.
                 nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                         Log.e(
@@ -62,15 +53,14 @@ class AdbMdnsDiscovery(context: Context) {
 
                         // Store the discovered service
                         synchronized(discoveredServices) {
-                            if (discoveredServices.none { it.serviceName == resolvedInfo.serviceName }) {
-                                discoveredServices.add(
-                                    AdbServiceInfo(
-                                        serviceName = resolvedInfo.serviceName,
-                                        hostAddress = hostAddress,
-                                        port = port
-                                    )
+                            discoveredServices.removeAll { it.serviceName == resolvedInfo.serviceName }
+                            discoveredServices.add(
+                                AdbServiceInfo(
+                                    serviceName = resolvedInfo.serviceName,
+                                    hostAddress = hostAddress,
+                                    port = port
                                 )
-                            }
+                            )
                         }
                     }
                 })
@@ -79,7 +69,9 @@ class AdbMdnsDiscovery(context: Context) {
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 Log.d(TAG, "Service lost: ${serviceInfo.serviceName}")
                 // Remove from discovered services
-                discoveredServices.removeAll { it.serviceName == serviceInfo.serviceName }
+                synchronized(discoveredServices) {
+                    discoveredServices.removeAll { it.serviceName == serviceInfo.serviceName }
+                }
             }
 
             override fun onDiscoveryStopped(regType: String) {
@@ -143,7 +135,7 @@ class AdbMdnsDiscovery(context: Context) {
      * Get the list of discovered ADB services
      */
     fun getDiscoveredServices(): List<AdbServiceInfo> {
-        return discoveredServices.toList()
+        return synchronized(discoveredServices) { discoveredServices.toList() }
     }
 
     /**

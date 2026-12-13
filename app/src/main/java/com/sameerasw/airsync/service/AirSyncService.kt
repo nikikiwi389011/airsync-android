@@ -269,6 +269,10 @@ class AirSyncService : Service() {
                         TAG,
                         "Network available, triggering burst broadcast and refreshing socket"
                     )
+                    // Wireless debugging restarts with Wi-Fi, so the ports from before are gone.
+                    if (com.sameerasw.airsync.AdbDiscoveryHolder.isDiscoveryActive()) {
+                        com.sameerasw.airsync.AdbDiscoveryHolder.restartDiscovery(applicationContext)
+                    }
                     // Refresh UDP socket to bind to new network interface
                     DiscoveryOrchestrator.refreshSocket()
                     // When network becomes available, do a burst to announce ourselves
