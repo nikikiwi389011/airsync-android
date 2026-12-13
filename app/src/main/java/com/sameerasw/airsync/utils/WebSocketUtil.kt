@@ -825,6 +825,9 @@ object WebSocketUtil {
         return isConnected.get() || com.sameerasw.airsync.data.ble.BleGattServer.isAnyAuthenticated()
     }
 
+    /** False while only Bluetooth connects them. */
+    fun isConnectedOverNetwork(): Boolean = isConnected.get()
+
     fun isConnecting(): Boolean {
         return isConnecting.get()
     }

@@ -18,6 +18,7 @@ import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.domain.model.MediaInfo
 import com.sameerasw.airsync.utils.JsonUtil
 import com.sameerasw.airsync.utils.NotificationDismissalUtil
+import com.sameerasw.airsync.utils.NotificationImages
 import com.sameerasw.airsync.mac.LikeActions
 import com.sameerasw.airsync.utils.SyncManager
 import com.sameerasw.airsync.utils.WebSocketUtil
@@ -690,8 +691,11 @@ class MediaNotificationListener : NotificationListenerService() {
                         saveNewAppToPreferences(sbn.packageName, appName)
                     }
 
-                    // Check for duplicate notifications
-                    if (isDuplicateNotification(sbn.packageName, body)) {
+                    // Too slow over Bluetooth.
+                    val images = if (WebSocketUtil.isConnectedOverNetwork()) NotificationImages.from(this@MediaNotificationListener, notification) else null
+
+                    // Check for duplicate notifications. Apps can add a picture a moment later.
+                    if (isDuplicateNotification(sbn.packageName, if (images?.picture != null) "$body\u0000picture" else body)) {
                         Log.d(TAG, "Duplicate notification detected, skipping sync: $title")
                         return@launch
                     }
@@ -769,11 +773,12 @@ class MediaNotificationListener : NotificationListenerService() {
                             progress = progress,
                             progressMax = progressMax,
                             progressIndeterminate = progressIndeterminate,
-                            ongoing = ongoing
+                            ongoing = ongoing,
+                            images = images
                         )
                     )
 
-                    Log.d(TAG, "Preparing to send notification: $notificationJson")
+                    Log.d(TAG, "Preparing to send notification $notificationId")
 
                     Log.d(TAG, "Sending notification via WS/BLE")
                     val success = WebSocketUtil.sendMessage(notificationJson)

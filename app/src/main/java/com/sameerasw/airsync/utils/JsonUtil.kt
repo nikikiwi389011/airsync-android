@@ -102,7 +102,8 @@ object JsonUtil {
         progress: Int? = null,
         progressMax: Int? = null,
         progressIndeterminate: Boolean? = null,
-        ongoing: Boolean? = null
+        ongoing: Boolean? = null,
+        images: NotificationImages? = null
     ): String {
         val actionsJson = if (actions.isNotEmpty()) {
             val items = actions.joinToString(",") { (name, type) ->
@@ -116,11 +117,16 @@ object JsonUtil {
         val progressMaxJson = if (progressMax != null) ",\"progressMax\":$progressMax" else ""
         val progressIndeterminateJson = if (progressIndeterminate != null) ",\"progressIndeterminate\":$progressIndeterminate" else ""
         val ongoingJson = if (ongoing != null) ",\"ongoing\":$ongoing" else ""
+        // Base64, so there's nothing to escape.
+        val imagesJson = buildString {
+            images?.photo?.let { append(",\"photo\":\"$it\",\"photoIsPerson\":${images.isPerson}") }
+            images?.picture?.let { append(",\"picture\":\"$it\"") }
+        }
         return """{"type":"notification","data":{"id":"$id","title":"${escape(title)}","body":"${
             escape(
                 body
             )
-        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"$priority"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson}}"""
+        }","app":"${escape(app)}","package":"${escape(packageName)}","priority":"$priority"$actionsJson$progressJson$progressMaxJson$progressIndeterminateJson$ongoingJson$imagesJson}}"""
     }
 
     /**
