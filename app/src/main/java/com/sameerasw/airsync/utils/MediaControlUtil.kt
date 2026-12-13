@@ -41,6 +41,22 @@ object MediaControlUtil {
         }
     }
 
+    /** Unlike [playPause], leaves media alone that plays already. */
+    fun play(context: Context): Boolean {
+        val controller = getActiveMediaController(context)
+            ?: return sendMediaButtonEvent(context, KeyEvent.KEYCODE_MEDIA_PLAY)
+        controller.transportControls.play()
+        return true
+    }
+
+    /** Unlike [playPause], never starts media that's paused. */
+    fun pause(context: Context): Boolean {
+        val controller = getActiveMediaController(context)
+            ?: return sendMediaButtonEvent(context, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        controller.transportControls.pause()
+        return true
+    }
+
     /**
      * Pause every app's media. Already paused media is included, so it doesn't resume by itself after a call.
      */

@@ -256,12 +256,12 @@ object WebSocketMessageHandler {
                 }
 
                 "play" -> {
-                    success = MediaControlUtil.playPause(context)
+                    success = MediaControlUtil.play(context)
                     message = if (success) "Playback started" else "Failed to start playback"
                 }
 
                 "pause" -> {
-                    success = MediaControlUtil.playPause(context)
+                    success = MediaControlUtil.pause(context)
                     message = if (success) "Playback paused" else "Failed to pause playback"
                 }
 
