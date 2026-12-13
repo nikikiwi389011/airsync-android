@@ -1,6 +1,8 @@
 package com.sameerasw.airsync.island
 
 import android.graphics.Bitmap
+import android.graphics.Region
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +44,12 @@ fun FileDropExpanded(macName: String, over: Boolean, host: HostInfo?, onHeight: 
     val sidePadding = with(density) { (host?.expandedPaddingPx ?: 0).toDp() } + outset + 8.dp
     val corner = with(density) { (host?.cornerPx ?: 0).toDp() }
     val accent = host?.accent?.let { Color(it) } ?: Color.White
+    val view = LocalView.current
+    DisposableEffect(view) {
+        // The files are dropped on FileDrop's window, which can be below this one.
+        if (Build.VERSION.SDK_INT >= 33) view.rootSurfaceControl?.setTouchableRegion(Region())
+        onDispose { }
+    }
     val circle by animateColorAsState(if (over) accent else accent.copy(alpha = 0.25f), label = "circle")
 
     Row(

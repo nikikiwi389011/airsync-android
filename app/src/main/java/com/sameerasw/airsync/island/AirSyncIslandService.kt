@@ -116,10 +116,10 @@ class AirSyncIslandService : ComposeIslandProviderService() {
             if (dropIsOpen.value) host.collapse(AirSyncIslandPayload.DROP_KEY)
             return
         }
-        host.expand(AirSyncIslandPayload.DROP_KEY)
         while (true) {
-            delay(1000)
-            host.keepAlive(AirSyncIslandPayload.DROP_KEY)
+            // The Island doesn't open again right after it closed.
+            if (dropIsOpen.value) host.keepAlive(AirSyncIslandPayload.DROP_KEY) else host.expand(AirSyncIslandPayload.DROP_KEY)
+            delay(500)
         }
     }
 

@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import com.sameerasw.airsync.presentation.ui.activities.MirrorDropActivity
 import com.sameerasw.airsync.presentation.ui.activities.QuickShareSendActivity
@@ -26,12 +27,19 @@ import org.json.JSONObject
  * While they're dragged, another one lies on top of the Island and takes the drop. Only an activity gets to read
  * what was dropped, so it's passed on to [QuickShareSendActivity].
  *
- * In the mirror, the Mac says when its pointer leaves. The window then covers the whole screen, and once it's there the
+ * If it's the Mac's pointer that drags them in its mirror, the Island isn't offered. The Mac says so, and also when the
+ * pointer leaves the mirror. The window then covers the whole screen, and once it's there the
  * Mac lets go, so that [MirrorDropActivity] gets the files. Main thread only.
  */
 object FileDrop {
     private const val TAG = "FileDrop"
     private const val RAISE_MS = 700L
+
+    /** Long enough for the Mac to say that the files are dragged in its mirror. */
+    private const val OFFER_MS = 120L
+
+    /** The Island's window can be in between for a moment while it opens. */
+    private const val EXIT_MS = 150L
 
     /** Long enough for a new window to get touches. */
     private const val SETTLE_MS = 80L
@@ -58,8 +66,15 @@ object FileDrop {
     private var dropped: DragEvent? = null
     private var dragging = false
 
+    /** The Mac's pointer drags them in its mirror, rather than a finger here. */
+    private var inMirror = false
+
     /** The files are leaving the Mac's mirror. */
     private var leaving = false
+
+    private val offer = Runnable { offerIsland() }
+
+    private val exit = Runnable { setOver(false) }
 
     private val raise = Runnable {
         // The Island's own window can have come up after it.
@@ -97,16 +112,20 @@ object FileDrop {
 
     internal fun macSaid(action: String, id: String) {
         when (action) {
+            "mirror" -> if (dragging) {
+                inMirror = true
+                stopOffering()
+            }
             "take" -> if (dragging && !leaving) {
                 leaving = true
                 mutableState.value = null
+                main.removeCallbacks(offer)
                 main.removeCallbacks(raise)
                 replaceTarget()
             }
             "leave" -> if (leaving) {
                 leaving = false
-                target?.let(::remove)
-                target = null
+                stopOffering()
                 if (dragging) offerIsland()
             }
             "done" -> service?.let { MirrorDropActivity.clear(it, id) }
@@ -132,12 +151,13 @@ object FileDrop {
 
     private fun start() {
         dragging = true
+        inMirror = false
         tell("start")
-        offerIsland()
+        main.postDelayed(offer, OFFER_MS)
     }
 
     private fun offerIsland() {
-        if (!MergedSound.islandConnected.value) return
+        if (inMirror || !MergedSound.islandConnected.value) return
         mutableState.value = State.DRAGGING
         addTarget()
         main.removeCallbacks(raise)
@@ -148,7 +168,14 @@ object FileDrop {
         if (dragging) tell("end")
         dragging = false
         leaving = false
+        inMirror = false
+        stopOffering()
+    }
+
+    private fun stopOffering() {
+        main.removeCallbacks(offer)
         main.removeCallbacks(raise)
+        main.removeCallbacks(exit)
         mutableState.value = null
         target?.let(::remove)
         target = null
@@ -170,15 +197,21 @@ object FileDrop {
     private fun onDrag(event: DragEvent): Boolean {
         when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> if (leaving) main.postDelayed({ if (leaving) tell("ready") }, SETTLE_MS)
-            DragEvent.ACTION_DRAG_ENTERED -> setOver(true)
-            DragEvent.ACTION_DRAG_EXITED -> setOver(false)
+            DragEvent.ACTION_DRAG_ENTERED -> {
+                main.removeCallbacks(exit)
+                setOver(true)
+            }
+            DragEvent.ACTION_DRAG_EXITED -> {
+                main.removeCallbacks(exit)
+                main.postDelayed(exit, EXIT_MS)
+            }
             DragEvent.ACTION_DROP -> return drop(event)
         }
         return true
     }
 
     private fun setOver(over: Boolean) {
-        if (mutableState.value == null) return
+        if (mutableState.value == null || (mutableState.value == State.OVER) == over) return
         mutableState.value = if (over) State.OVER else State.DRAGGING
         resize()
     }
@@ -217,8 +250,16 @@ object FileDrop {
     private fun targetParams(): WindowManager.LayoutParams {
         if (leaving) return params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, 0)
         val density = service?.resources?.displayMetrics?.density ?: 1f
-        val bottom = maxOf(compactBottom, if (state.value == State.OVER) expandedBottom else 0)
+        // The Island only says how far down it reaches once something has been open in it.
+        val missing = maxOf(0, statusBarHeight() - compactBottom)
+        val bottom = maxOf(compactBottom, if (state.value == State.OVER) expandedBottom else 0) + missing
         return params(WindowManager.LayoutParams.MATCH_PARENT, bottom + (24 * density).toInt(), 0)
+    }
+
+    /** With the camera in it. */
+    private fun statusBarHeight(): Int {
+        val insets = windows()?.maximumWindowMetrics?.windowInsets ?: return 0
+        return insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
     }
 
     private fun resize() {
