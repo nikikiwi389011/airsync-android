@@ -5,8 +5,11 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -25,7 +28,7 @@ import kotlin.math.min
  *
  * The Mac sends 48 kHz stereo in encrypted packets of 5 ms over UDP. A packet is its number (8 bytes, big
  * endian), then AES-GCM of a flag byte and the samples, with the number as the nonce. Flag 1 marks the last
- * packet before silence, when the Mac sends nothing.
+ * packet before silence, when the Mac sends nothing. Every packet comes twice, in case one is lost.
  */
 internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
     private val socket = DatagramSocket().apply { receiveBufferSize = 1 shl 18 }
@@ -41,6 +44,15 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
     private val packets = PacketBuffer()
     private val wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AirSync:MacAudio")
+        .apply { setReferenceCounted(false) }
+
+    /** Otherwise Wi-Fi naps between packets and hands them over in bunches. */
+    private val wifiLock = context.getSystemService(WifiManager::class.java)
+        .createWifiLock(
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            "AirSync:MacAudio"
+        )
         .apply { setReferenceCounted(false) }
 
     private val track = AudioTrack.Builder()
@@ -65,7 +77,8 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
                 FRAMES * 4 * 4
             )
         )
-        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        // Like music apps. The low latency mixer runs every 4 ms, and Bluetooth pops whenever the phone is late for it.
+        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
         .setSessionId(AudioManager.AUDIO_SESSION_ID_GENERATE)
         .build()
 
@@ -119,38 +132,54 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
     private fun play() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val output = ShortArray(FRAMES * 2)
-        val resampler = Resampler(packets)
+        // In frames. Like the playback position, it wraps around.
+        var written = 0
+        fun write(samples: ShortArray, mode: Int): Boolean {
+            val count = track.write(samples, 0, samples.size, mode)
+            written += max(count, 0) / 2
+            return count >= 0
+        }
+        // Sound the track still has, less what it needs to keep going.
+        val resampler = Resampler(packets) { (written - track.playbackHeadPosition) * 1000L / SAMPLE_RATE - TRACK_MARGIN_MS }
         var dropouts = 0
         try {
             while (running) {
                 if (!packets.waitForStart(IDLE_MS)) {
                     // Nothing for a while: let the phone rest until the Mac plays something.
                     if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.pause()
-                    if (wakeLock.isHeld) wakeLock.release()
+                    release()
                     if (running) packets.waitForStart(0)
                 }
                 if (!running) break
                 if (packets.droppedOut) {
                     dropouts++
-                    Log.d(TAG, "Dropout $dropouts, now buffering ${packets.targetMs} ms")
+                    Log.d(TAG, "Dropout $dropouts, now buffering ${packets.targetMs} ms, ${packets.report()}")
                 }
                 wakeLock.acquire(WAKE_LOCK_MS)
+                wifiLock.acquire()
                 if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
                 // Otherwise the track takes the first packets all at once, which leaves none in reserve.
                 val silence = ShortArray(track.bufferSizeInFrames * 2)
-                track.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
+                write(silence, AudioTrack.WRITE_NON_BLOCKING)
                 resampler.restart()
-                while (running && resampler.read(output)) {
+                var more = true
+                while (running && more) {
+                    more = resampler.read(output)
                     if (muted) output.fill(0)
-                    if (track.write(output, 0, output.size) < 0) return
+                    if (!write(output, AudioTrack.WRITE_BLOCKING)) return
                 }
             }
         } catch (e: IllegalStateException) {
             if (running) Log.w(TAG, "Playing failed", e)
         } finally {
             track.release()
-            if (wakeLock.isHeld) wakeLock.release()
+            release()
         }
+    }
+
+    private fun release() {
+        if (wakeLock.isHeld) wakeLock.release()
+        if (wifiLock.isHeld) wifiLock.release()
     }
 
     /**
@@ -167,6 +196,8 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
         private var steady = 0
         private var ranOutAt = 0L
         private var awake = false
+        private var lost = 0
+        private var late = 0
 
         @get:Synchronized
         var droppedOut = false
@@ -174,6 +205,9 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
 
         @get:Synchronized
         val targetMs: Int get() = target * PACKET_MS
+
+        @Synchronized
+        fun report() = "$lost lost and $late late packets so far"
 
         /** Packets waiting, compared to how many there should be. */
         @get:Synchronized
@@ -217,9 +251,27 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
             return false
         }
 
-        /** The next packet, [LOST] if it never came, or null if there are no more for now. */
+        /**
+         * The next packet, [LOST] if it never came, or null if there are no more for now. If it's only late, this waits
+         * for it as long as the track can go without: [spareMs].
+         */
         @Synchronized
-        fun take(): ShortArray? {
+        fun take(spareMs: () -> Long): ShortArray? {
+            if (next > newest && lastBeforeSilence != newest) {
+                val spare = spareMs()
+                val start = SystemClock.elapsedRealtime()
+                while (next > newest && !awake) {
+                    val left = start + spare - SystemClock.elapsedRealtime()
+                    if (left <= 0) break
+                    (this as Object).wait(left)
+                }
+                // That was close, so hold more from now on.
+                if (next <= newest && SystemClock.elapsedRealtime() - start > spare / 2) {
+                    late++
+                    steady = 0
+                    target = min(target + 2, MAX_PACKETS)
+                }
+            }
             if (next > newest) {
                 ranOutAt = if (lastBeforeSilence == newest) 0 else System.currentTimeMillis()
                 droppedOut = false
@@ -233,6 +285,7 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
                 steady = 0
                 target--
             }
+            if (samples == null) lost++
             return samples ?: LOST
         }
 
@@ -248,7 +301,7 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
      * The Mac's clock and the earbuds' never run at quite the same speed. This plays up to 0.5% faster or slower
      * to keep the delay steady, which is too little to hear.
      */
-    private class Resampler(private val packets: PacketBuffer) {
+    private class Resampler(private val packets: PacketBuffer, private val spareMs: () -> Long) {
         // The four frames around the current position, left and right.
         private val window = FloatArray(8)
         private var position = 0.0
@@ -258,6 +311,10 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
         private var index = 0
         private var fadeIn = 0
 
+        /** The last sound before a gap, fading out while what comes after it fades in. */
+        private val tail = FloatArray(2)
+        private var blend = 0
+
         fun restart() {
             window.fill(0f)
             position = 0.0
@@ -266,15 +323,19 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
             packet = null
             index = 0
             fadeIn = FRAMES
+            blend = 0
         }
 
-        /** Fills [output], or returns false when the sound has run out. */
+        /** Fills [output], and returns false when the sound has run out. */
         fun read(output: ShortArray): Boolean {
             averageExcess += (packets.excess - averageExcess) * 0.005
             speed = 1.0 + (averageExcess * 0.0005).coerceIn(-0.005, 0.005)
             for (frame in 0 until FRAMES) {
                 while (position >= 1) {
-                    if (!advance()) return false
+                    if (!advance()) {
+                        fadeOut(output, frame)
+                        return false
+                    }
                     position -= 1
                 }
                 val t = position.toFloat()
@@ -293,20 +354,34 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
             return true
         }
 
+        /** Instead of a click. */
+        private fun fadeOut(output: ShortArray, start: Int) {
+            for (frame in start until FRAMES) {
+                for (side in 0..1) {
+                    window[6 + side] *= 0.98f
+                    output[frame * 2 + side] = window[6 + side].toInt().toShort()
+                }
+            }
+        }
+
         private fun advance(): Boolean {
             if (packet == null || index >= FRAMES) {
-                packet = packets.take() ?: return false
+                packet = packets.take(spareMs) ?: return false
                 index = 0
             }
             System.arraycopy(window, 2, window, 0, 6)
             val samples = packet!!
             if (samples === LOST) {
                 // Fade the last sound out instead of clicking.
-                window[6] *= 0.98f
-                window[7] *= 0.98f
+                for (side in 0..1) {
+                    window[6 + side] *= 0.98f
+                    tail[side] = window[6 + side]
+                }
+                blend = BLEND_FRAMES
             } else {
-                window[6] = samples[index * 2].toFloat()
-                window[7] = samples[index * 2 + 1].toFloat()
+                val new = 1f - blend / BLEND_FRAMES.toFloat()
+                for (side in 0..1) window[6 + side] = samples[index * 2 + side] * new + tail[side] * (1f - new)
+                if (blend > 0) blend--
             }
             index++
             return true
@@ -322,12 +397,18 @@ internal class MacAudioPlayer(context: Context, private val key: SecretKey) {
         const val PACKET_MS = 5
         const val SLOTS = 256
 
-        const val MIN_PACKETS = 8
-        const val START_PACKETS = 14
+        const val MIN_PACKETS = 12
+        const val START_PACKETS = 16
         const val MAX_PACKETS = 60
 
-        /** Buffer one packet less after 10 seconds without a dropout. */
-        const val STEADY_PACKETS = 2_000
+        /** 2 ms */
+        const val BLEND_FRAMES = 96
+
+        /** Buffer one packet less after a minute without trouble. Any sooner, and it would soon be too few again. */
+        const val STEADY_PACKETS = 12_000
+
+        /** Kept in the track, as waking up to write takes a moment. */
+        const val TRACK_MARGIN_MS = 20L
 
         const val PAUSE_MS = 400L
         const val IDLE_MS = 2_000L
