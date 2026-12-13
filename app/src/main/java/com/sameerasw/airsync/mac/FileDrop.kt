@@ -77,7 +77,7 @@ object FileDrop {
         listener = View(next).also { view ->
             view.setOnDragListener { _, event ->
                 when (event.action) {
-                    DragEvent.ACTION_DRAG_STARTED -> if (isFile(event)) start()
+                    DragEvent.ACTION_DRAG_STARTED -> if (!MirrorOffer.isDragging && isFile(event)) start()
                     DragEvent.ACTION_DRAG_ENDED -> stop()
                 }
                 true

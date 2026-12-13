@@ -97,6 +97,7 @@ object WebSocketMessageHandler {
                 "audioToMac" -> MacCompanion.audioToMac(data)
                 "mirrorScreen" -> MacCompanion.mirrorScreen(data)
                 "mirrorDrag" -> MacCompanion.mirrorDrag(data)
+                "mirrorOffer" -> MacCompanion.mirrorOffer(context, data)
                 "audioStatus" -> MacCompanion.audioStatus(data)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")

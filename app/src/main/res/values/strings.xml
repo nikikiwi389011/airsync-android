@@ -172,6 +172,10 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string-array name="clipboard_copied_words">
         <item>copied</item>
     </string-array>
+    <plurals name="mirror_offer_saved">
+        <item quantity="one">Saved to Downloads</item>
+        <item quantity="other">%d files saved to Downloads</item>
+    </plurals>
     <string name="file_drop_compact">Drop to send</string>
     <string name="file_drop_title">Send to %1$s</string>
     <string name="file_drop_text">Drop here to send</string>

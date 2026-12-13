@@ -22,6 +22,7 @@ import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.mac.MacCompanion
 import com.sameerasw.airsync.mac.MacVolumeRelay
 import com.sameerasw.airsync.mac.MirrorGuard
+import com.sameerasw.airsync.mac.MirrorOffer
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +55,11 @@ class ClipboardAccessibilityService : AccessibilityService() {
         touches = CoroutineScope(Dispatchers.Main).launch { MirrorGuard.wantsTouches.collect(::takeTouches) }
         drops?.cancel()
         drops = CoroutineScope(Dispatchers.Main).launch {
-            WebSocketUtil.connectionState.collect { FileDrop.listen(if (it) this@ClipboardAccessibilityService else null) }
+            WebSocketUtil.connectionState.collect {
+                val service = if (it) this@ClipboardAccessibilityService else null
+                FileDrop.listen(service)
+                MirrorOffer.setService(service)
+            }
         }
     }
 
@@ -84,6 +89,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
         MirrorGuard.setService(null)
         drops?.cancel()
         FileDrop.listen(null)
+        MirrorOffer.setService(null)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

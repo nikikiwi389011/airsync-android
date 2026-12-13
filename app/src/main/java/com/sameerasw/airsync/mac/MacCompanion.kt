@@ -203,6 +203,12 @@ object MacCompanion {
         main.post { FileDrop.macSaid(data.optString("action"), data.optString("id")) }
     }
 
+    /** Any thread. Files from the Mac are dragged over its mirror. */
+    fun mirrorOffer(context: Context, data: JSONObject) {
+        val app = context.applicationContext
+        main.post { MirrorOffer.macSaid(app, data) }
+    }
+
     /** Any thread. */
     fun macVolume(volume: Int) {
         main.post { if (soundOnMac) volumeRelay?.macVolume(volume) }

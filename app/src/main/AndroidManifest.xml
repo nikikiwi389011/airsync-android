@@ -348,6 +348,16 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <!-- Files from the Mac that are dragged into apps over its mirror. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.mirroroffer"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mirror_offer_paths" />
+        </provider>
     </application>
 
 
