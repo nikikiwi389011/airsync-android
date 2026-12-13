@@ -3,6 +3,7 @@ package com.sameerasw.airsync.utils
 import android.content.Context
 import android.util.Log
 import com.sameerasw.airsync.data.ble.BleConstants
+import com.sameerasw.airsync.data.ble.BleGattServer
 import com.sameerasw.airsync.data.ble.BleTransportBridge
 import com.sameerasw.airsync.domain.model.AudioInfo
 import com.sameerasw.airsync.widget.AirSyncWidgetProvider
@@ -10,11 +11,13 @@ import com.sameerasw.airsync.utils.discovery.DiscoveryOrchestrator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -66,6 +69,12 @@ object WebSocketUtil {
     private var autoReconnectActive = AtomicBoolean(false)
     private var autoReconnectStartTime: Long = 0L
     private var autoReconnectAttempts: Int = 0
+
+    // Saves that the user disconnected. Auto-reconnect waits for it, as it starts right after a disconnect.
+    private var manualDisconnectSave: Job? = null
+
+    // Ends the wait before the next retry, for example because a network came back
+    private val retryNow = Channel<Unit>(Channel.CONFLATED)
 
     // Callback for connection status changes
     private var onConnectionStatusChanged: ((Boolean) -> Unit)? = null
@@ -717,7 +726,7 @@ object WebSocketUtil {
 
         if (manual) {
             ctx?.let { c ->
-                CoroutineScope(Dispatchers.IO).launch {
+                manualDisconnectSave = CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val ds = com.sameerasw.airsync.data.local.DataStoreManager.getInstance(c)
                         ds.setUserManuallyDisconnected(true)
@@ -925,12 +934,23 @@ object WebSocketUtil {
         autoReconnectJob = CoroutineScope(Dispatchers.IO).launch {
             try {
                 val ds = com.sameerasw.airsync.data.local.DataStoreManager.getInstance(context)
+                manualDisconnectSave?.join()
 
                 // 1. Retry Loop (Try last known IPs immediately and periodically)
                 launch {
                     var backoffMs = 2000L
                     var failedStreak = 0
-                    while (autoReconnectActive.get() && !isConnected()) {
+                    while (autoReconnectActive.get() && !isConnected.get()) {
+                        // The Mac decides when to switch from Nearby Devices to Wi-Fi, so wait until that's gone.
+                        if (BleGattServer.isAnyAuthenticated()) {
+                            releaseWifiLock()
+                            BleGattServer.anyAuthenticated.first { !it }
+                            Log.d(TAG, "Nearby Devices is gone, retrying Wi-Fi")
+                            backoffMs = 2000L
+                            failedStreak = 0
+                            continue
+                        }
+
                         val manual = ds.getUserManuallyDisconnected().first()
                         val autoEnabled = ds.getAutoReconnectEnabled().first()
 
@@ -991,7 +1011,11 @@ object WebSocketUtil {
                             releaseWifiLock()
                         }
 
-                        delay(backoffMs)
+                        if (withTimeoutOrNull(backoffMs) { retryNow.receive() } != null) {
+                            backoffMs = 2000L
+                            failedStreak = 0
+                            continue
+                        }
                         failedStreak++
                         // Exponential backoff capped at 30 seconds after extended failures
                         val maxCap = if (failedStreak > 10) 30_000L else 10_000L
@@ -1002,6 +1026,7 @@ object WebSocketUtil {
                 // 2. Discovery Monitoring (Listen for presence packets in case IP changed)
                 DiscoveryOrchestrator.discoveredDevices.collect { discoveredList ->
                     if (!autoReconnectActive.get() || isConnected() || isConnecting.get()) return@collect
+                    if (ds.getUserManuallyDisconnected().first() || !ds.getAutoReconnectEnabled().first()) return@collect
 
                     val last = ds.getLastConnectedDevice().first() ?: return@collect
 
@@ -1032,8 +1057,11 @@ object WebSocketUtil {
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error in smart auto-reconnect: ${e.message}")
+                autoReconnectActive.set(false)
                 releaseWifiLock()
             }
         }
@@ -1041,8 +1069,15 @@ object WebSocketUtil {
 
     // Public wrapper to request auto-reconnect from app logic (e.g., network changes)
     fun requestAutoReconnect(context: Context) {
-        // Only if not already connected or connecting
-        if (isConnected() || isConnecting.get()) return
+        // Only if not already connected over Wi-Fi or connecting. With Nearby Devices it waits until that's gone.
+        if (isConnected.get() || isConnecting.get()) return
         tryStartAutoReconnect(context)
+    }
+
+    /** A network came back, so don't wait for the next retry. */
+    fun onNetworkAvailable(context: Context) {
+        if (isConnected.get()) return
+        tryStartAutoReconnect(context)
+        retryNow.trySend(Unit)
     }
 }
