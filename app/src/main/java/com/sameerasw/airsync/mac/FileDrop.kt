@@ -13,20 +13,28 @@ import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.sameerasw.airsync.presentation.ui.activities.MirrorDropActivity
 import com.sameerasw.airsync.presentation.ui.activities.QuickShareSendActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 
 /**
- * Sends files to the Mac that are dragged from any app to Essentials' Island.
+ * Sends files to the Mac that are dragged from any app to Essentials' Island, or out of the Mac's mirror.
  *
  * Android tells every window about a drag, so an invisible one of AirSync's accessibility service waits for files.
  * While they're dragged, another one lies on top of the Island and takes the drop. Only an activity gets to read
- * what was dropped, so it's passed on to [QuickShareSendActivity]. Main thread only.
+ * what was dropped, so it's passed on to [QuickShareSendActivity].
+ *
+ * In the mirror, the Mac says when its pointer leaves. The window then covers the whole screen, and once it's there the
+ * Mac lets go, so that [MirrorDropActivity] gets the files. Main thread only.
  */
 object FileDrop {
     private const val TAG = "FileDrop"
     private const val RAISE_MS = 700L
+
+    /** Long enough for a new window to get touches. */
+    private const val SETTLE_MS = 80L
     private val main = Handler(Looper.getMainLooper())
 
     enum class State {
@@ -48,15 +56,17 @@ object FileDrop {
     private var listener: View? = null
     private var target: View? = null
     private var dropped: DragEvent? = null
+    private var dragging = false
+
+    /** The files are leaving the Mac's mirror. */
+    private var leaving = false
 
     private val raise = Runnable {
         // The Island's own window can have come up after it.
-        val old = target ?: return@Runnable
-        addTarget()
-        remove(old)
+        if (target != null) replaceTarget()
     }
 
-    /** Null while the Island or the Mac isn't there. */
+    /** Null while the Mac isn't there. */
     internal fun listen(next: AccessibilityService?) {
         if (next === service) return
         stop()
@@ -83,6 +93,26 @@ object FileDrop {
         resize()
     }
 
+    internal fun tell(action: String, data: JSONObject = JSONObject()) = MacCompanion.send("fileDrag", data.put("action", action))
+
+    internal fun macSaid(action: String, id: String) {
+        when (action) {
+            "take" -> if (dragging && !leaving) {
+                leaving = true
+                mutableState.value = null
+                main.removeCallbacks(raise)
+                replaceTarget()
+            }
+            "leave" -> if (leaving) {
+                leaving = false
+                target?.let(::remove)
+                target = null
+                if (dragging) offerIsland()
+            }
+            "done" -> service?.let { MirrorDropActivity.clear(it, id) }
+        }
+    }
+
     /** What was dropped last. Only once. */
     internal fun take(): DragEvent? = dropped.also { dropped = null }
 
@@ -96,11 +126,18 @@ object FileDrop {
     private fun isFile(event: DragEvent): Boolean {
         val description: ClipDescription = event.clipDescription ?: return false
         val types = (0 until description.mimeTypeCount).map(description::getMimeType)
-        Log.d(TAG, "Drag of $types")
+        Log.d(TAG, "Drag of ${types.distinct()}")
         return types.any { !it.startsWith("text/plain") && !it.startsWith("text/html") && !it.contains("vnd.android.") }
     }
 
     private fun start() {
+        dragging = true
+        tell("start")
+        offerIsland()
+    }
+
+    private fun offerIsland() {
+        if (!MergedSound.islandConnected.value) return
         mutableState.value = State.DRAGGING
         addTarget()
         main.removeCallbacks(raise)
@@ -108,10 +145,19 @@ object FileDrop {
     }
 
     private fun stop() {
+        if (dragging) tell("end")
+        dragging = false
+        leaving = false
         main.removeCallbacks(raise)
         mutableState.value = null
         target?.let(::remove)
         target = null
+    }
+
+    private fun replaceTarget() {
+        val old = target
+        addTarget()
+        old?.let(::remove)
     }
 
     private fun addTarget() {
@@ -123,6 +169,7 @@ object FileDrop {
 
     private fun onDrag(event: DragEvent): Boolean {
         when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED -> if (leaving) main.postDelayed({ if (leaving) tell("ready") }, SETTLE_MS)
             DragEvent.ACTION_DRAG_ENTERED -> setOver(true)
             DragEvent.ACTION_DRAG_EXITED -> setOver(false)
             DragEvent.ACTION_DROP -> return drop(event)
@@ -152,7 +199,13 @@ object FileDrop {
             parcel.recycle()
         }
         return try {
-            QuickShareSendActivity.sendDropped(service)
+            if (leaving) {
+                // The Mac hears about the files next.
+                dragging = false
+                MirrorDropActivity.start(service)
+            } else {
+                QuickShareSendActivity.sendDropped(service)
+            }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Couldn't open the sender", e)
@@ -162,6 +215,7 @@ object FileDrop {
     }
 
     private fun targetParams(): WindowManager.LayoutParams {
+        if (leaving) return params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, 0)
         val density = service?.resources?.displayMetrics?.density ?: 1f
         val bottom = maxOf(compactBottom, if (state.value == State.OVER) expandedBottom else 0)
         return params(WindowManager.LayoutParams.MATCH_PARENT, bottom + (24 * density).toInt(), 0)

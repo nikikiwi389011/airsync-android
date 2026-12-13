@@ -127,6 +127,13 @@
             android:theme="@style/Theme.AirSync.Ghost" />
 
         <activity
+            android:name=".presentation.ui.activities.MirrorDropActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AirSync.Ghost" />
+
+        <activity
             android:name=".presentation.ui.activities.QuickShareSendActivity"
             android:excludeFromRecents="true"
             android:exported="true"

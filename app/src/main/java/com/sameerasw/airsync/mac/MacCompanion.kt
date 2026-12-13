@@ -198,6 +198,11 @@ object MacCompanion {
         main.post { if (connected) MirrorGuard.setScreenOff(data.optBoolean("off"), data.optBoolean("shown")) }
     }
 
+    /** Any thread. Files that are dragged here leave the Mac's mirror. */
+    fun mirrorDrag(data: JSONObject) {
+        main.post { FileDrop.macSaid(data.optString("action"), data.optString("id")) }
+    }
+
     /** Any thread. */
     fun macVolume(volume: Int) {
         main.post { if (soundOnMac) volumeRelay?.macVolume(volume) }

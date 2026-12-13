@@ -21,15 +21,12 @@ import com.sameerasw.airsync.R
 import com.sameerasw.airsync.mac.FileDrop
 import com.sameerasw.airsync.mac.MacCompanion
 import com.sameerasw.airsync.mac.MacVolumeRelay
-import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.mac.MirrorGuard
 import com.sameerasw.airsync.presentation.ui.activities.ClipboardGhostActivity
 import com.sameerasw.airsync.utils.WebSocketUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class ClipboardAccessibilityService : AccessibilityService() {
@@ -57,8 +54,7 @@ class ClipboardAccessibilityService : AccessibilityService() {
         touches = CoroutineScope(Dispatchers.Main).launch { MirrorGuard.wantsTouches.collect(::takeTouches) }
         drops?.cancel()
         drops = CoroutineScope(Dispatchers.Main).launch {
-            combine(MergedSound.islandConnected, WebSocketUtil.connectionState) { island, mac -> island && mac }
-                .distinctUntilChanged().collect { FileDrop.listen(if (it) this@ClipboardAccessibilityService else null) }
+            WebSocketUtil.connectionState.collect { FileDrop.listen(if (it) this@ClipboardAccessibilityService else null) }
         }
     }
 
