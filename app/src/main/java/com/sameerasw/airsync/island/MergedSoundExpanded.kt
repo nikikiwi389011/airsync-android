@@ -1,6 +1,7 @@
 package com.sameerasw.airsync.island
 
 import android.graphics.Bitmap
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -141,22 +142,12 @@ fun MergedSoundStatus(
         // Not if the headphones are gone.
         val place = if (!asking && canChoose) sound.place(context, macName) else null
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.rounded_headphones_24), null, Modifier.size(22.dp), tint = accent)
-                }
-                if (place != null) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp).size(20.dp).clip(CircleShape).background(accent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24),
-                            null, Modifier.size(12.dp), tint = inkOn(accent),
-                        )
-                    }
-                }
-            }
+            if (sound.mirror) BadgedIcon(R.drawable.ic_cast_24, R.drawable.rounded_laptop_mac_24, accent)
+            else BadgedIcon(
+                R.drawable.rounded_headphones_24,
+                if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24,
+                accent, showsBadge = place != null,
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 IslandText(if (asking) stringResource(R.string.merged_sound_ask) else sound.title(context), 16, FontWeight.SemiBold)
@@ -186,6 +177,24 @@ fun MergedSoundStatus(
                     Box(Modifier.fillMaxHeight().fillMaxWidth(filled).clip(CircleShape).background(accent))
                 }
                 IslandText("$volume%", 13, color = Color.White.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
+
+/** What's going on, with the device it's about in the corner. */
+@Composable
+internal fun BadgedIcon(@DrawableRes icon: Int, @DrawableRes badge: Int, accent: Color, showsBadge: Boolean = true) {
+    Box {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = accent)
+        }
+        if (showsBadge) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp).size(20.dp).clip(CircleShape).background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(badge), null, Modifier.size(12.dp), tint = inkOn(accent))
             }
         }
     }

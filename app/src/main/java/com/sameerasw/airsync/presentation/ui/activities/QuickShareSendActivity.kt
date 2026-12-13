@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.mac.FileDrop
+import com.sameerasw.airsync.mac.MergedSound
 import com.sameerasw.airsync.presentation.viewmodel.AirSyncViewModel
+import com.sameerasw.airsync.quickshare.FileShare
 import com.sameerasw.airsync.service.OutboundQuickShareService
 import com.sameerasw.airsync.ui.theme.AirSyncTheme
 import com.sameerasw.airsync.utils.ClipboardSyncManager
@@ -61,7 +63,8 @@ import com.sameerasw.airsync.utils.ShortcutUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.File
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 
 class QuickShareSendActivity : ComponentActivity() {
 
@@ -158,6 +161,8 @@ private fun QuickShareSendScreen(
     val context = LocalContext.current
     var uiState by remember { mutableStateOf<SendUiState>(SendUiState.Loading) }
     var hasStarted by remember { mutableStateOf(false) }
+    // The Island shows files on their way to the Mac instead.
+    val inIsland = remember { uris.isNotEmpty() && MergedSound.islandConnected.value }
 
     LaunchedEffect(hasWindowFocus) {
         if (hasWindowFocus && !hasStarted) {
@@ -178,6 +183,9 @@ private fun QuickShareSendScreen(
                 uiState = SendUiState.Success
                 delay(1200)
                 onFinished()
+            } else if (inIsland) {
+                sendFromIsland(context, uris, pairedDeviceName)
+                onFinished()
             } else {
                 val localUris = withContext(Dispatchers.IO) { copyUrisToCache(context, uris) }
                 if (localUris.isEmpty()) {
@@ -194,6 +202,8 @@ private fun QuickShareSendScreen(
             }
         }
     }
+
+    if (inIsland && uiState !is SendUiState.Error) return
 
     Box(
         modifier = Modifier
@@ -281,36 +291,78 @@ private fun reportSummonShortcutUsed(context: Context) {
     }
 }
 
-private fun copyUrisToCache(context: Context, uris: List<Uri>): List<Uri> {
-    val outDir = File(context.cacheDir, "quickshare_outgoing").apply { mkdirs() }
-    return uris.mapNotNull { uri ->
+/**
+ * Only opens the files, as they can't be opened once the activity is gone. The service copies them, which takes a
+ * while if they're big, and the Island shows them meanwhile.
+ */
+private suspend fun sendFromIsland(context: Context, uris: List<Uri>, macName: String) {
+    // The last one stops a moment after it's done.
+    val isFree = withTimeoutOrNull(3_000) { while (OutboundQuickShareService.isRunning) delay(100) } != null
+    val id = UUID.randomUUID().toString()
+    val (names, size) = withContext(Dispatchers.IO) { describe(context, uris) }
+    FileShare.start(FileShare(id, sending = true, device = macName, files = names, size = size, stage = FileShare.Stage.WAITING)) {
+        OutboundQuickShareService.stop(context)
+    }
+    if (!isFree) {
+        FileShare.finish(id, FileShare.Stage.FAILED, context.getString(R.string.file_share_busy))
+        return
+    }
+    val files = withContext(Dispatchers.IO) {
+        uris.zip(names).mapNotNull { (uri, name) ->
+            try {
+                context.contentResolver.openInputStream(uri)?.let { OutboundQuickShareService.OpenFile(name, it) }
+            } catch (e: Exception) {
+                Log.e("QuickShareSend", "A file can't be read", e)
+                null
+            }
+        }
+    }
+    when {
+        files.isEmpty() -> FileShare.finish(id, FileShare.Stage.FAILED, context.getString(R.string.file_share_unreadable))
+        FileShare.isCancelled(id) -> files.forEach { it.content.close() }
+        else -> {
+            OutboundQuickShareService.start(context, id, files)
+            reportSummonShortcutUsed(context)
+        }
+    }
+}
+
+private fun describe(context: Context, uris: List<Uri>): Pair<List<String>, Long> {
+    var size = 0L
+    val names = uris.map { uri ->
+        var name = uri.lastPathSegment ?: ""
         try {
-            var name = "file_${System.currentTimeMillis()}"
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (cursor.moveToFirst() && nameIdx >= 0) {
-                    cursor.getString(nameIdx)?.let { name = it }
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    it.getString(0)?.let { found -> name = found }
+                    size += it.getLong(1)
                 }
             }
-
-            var dest = File(outDir, name)
-            var counter = 1
-            while (dest.exists()) {
-                val base = name.substringBeforeLast(".")
-                val ext = name.substringAfterLast(".", "")
-                dest = File(outDir, if (ext.isEmpty()) "$base ($counter)" else "$base ($counter).$ext")
-                counter++
-            }
-
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@mapNotNull null
-
-            Uri.fromFile(dest)
         } catch (e: Exception) {
-            Log.e("QuickShareSendActivity", "Failed to cache $uri", e)
-            null
+            Log.w("QuickShareSend", "No name for a file", e)
         }
+        name
+    }
+    return names to size
+}
+
+private fun copyUrisToCache(context: Context, uris: List<Uri>): List<Uri> = uris.mapNotNull { uri ->
+    try {
+        var name = "file_${System.currentTimeMillis()}"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && nameIdx >= 0) {
+                cursor.getString(nameIdx)?.let { name = it }
+            }
+        }
+        val dest = OutboundQuickShareService.newCopy(context, name)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        } ?: return@mapNotNull null
+        Uri.fromFile(dest)
+    } catch (e: Exception) {
+        Log.e("QuickShareSendActivity", "Failed to cache $uri", e)
+        null
     }
 }
 

@@ -53,6 +53,9 @@ fun AirSyncIslandExpanded(
     host: HostInfo?,
     onTouch: () -> Unit,
     onChoose: (Boolean) -> Unit,
+    onAnswer: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onOpenFiles: () -> Unit,
     onOpenApp: () -> Unit,
     onLock: () -> Unit,
     onScreensaver: () -> Unit,
@@ -125,7 +128,20 @@ fun AirSyncIslandExpanded(
                     }
                 }
             }
-            if (state.connected && state.mirroring) {
+            if (state.share != null) {
+                FileShareStatus(
+                    share = state.share,
+                    accent = host?.accent?.let { Color(it) } ?: Color.White,
+                    onAnswer = onAnswer,
+                    onCancel = onCancel,
+                    onOpen = onOpenFiles,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = null, indication = null, onClick = onTouch)
+                        .padding(horizontal = sidePadding)
+                        .padding(top = 16.dp, bottom = 6.dp),
+                )
+            } else if (state.connected && state.mirroring) {
                 MirrorStatus(
                     accent = host?.accent?.let { Color(it) } ?: Color.White,
                     modifier = Modifier

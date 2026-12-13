@@ -20,6 +20,8 @@ object NotificationUtil {
     // New: Continue Browsing channel
     private const val CONTINUE_CHANNEL_ID = "airsync_continue_browsing"
 
+    private const val QUIET_FILE_CHANNEL_ID = "airsync_file_transfer_done"
+
 
     private fun createContinueBrowsingChannel(context: Context) {
         val name = "Continue browsing"
@@ -120,6 +122,15 @@ object NotificationUtil {
         manager.notify(notifId, builder.build())
     }
 
+    /** For what the Island already showed. A notification in the other channel would pop up there too. */
+    private fun createQuietFileChannel(context: Context) {
+        val channel = NotificationChannel(QUIET_FILE_CHANNEL_ID, "Finished file transfers", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Files the Island already showed"
+            setShowBadge(false)
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
     @RequiresPermission(Manifest.permission.POST_NOTIFICATIONS)
     fun showFileComplete(
         context: Context,
@@ -127,9 +138,10 @@ object NotificationUtil {
         fileName: String,
         success: Boolean,
         isSending: Boolean = false,
-        contentUri: Uri? = null
+        contentUri: Uri? = null,
+        silent: Boolean = false
     ) {
-        createFileChannel(context)
+        if (silent) createQuietFileChannel(context) else createFileChannel(context)
         val manager = NotificationManagerCompat.from(context)
         manager.cancel(notifId)
 
@@ -149,7 +161,7 @@ object NotificationUtil {
                 if (success) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error
         }
 
-        val builder = NotificationCompat.Builder(context, FILE_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, if (silent) QUIET_FILE_CHANNEL_ID else FILE_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(icon)

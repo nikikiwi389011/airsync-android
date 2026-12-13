@@ -61,6 +61,7 @@ data class MergedSound(
 
         /** True while AirSync on the Mac mirrors this phone. Questions still show then. */
         private val hidden = MutableStateFlow(false)
+        val mirrored: StateFlow<Boolean> = hidden
         val shown: Flow<MergedSound?> = combine(current, hidden) { sound, hidden -> sound?.takeIf { !hidden || it.state == State.ASK } }
 
         private val mutablePopup = MutableStateFlow<MergedSound?>(null)

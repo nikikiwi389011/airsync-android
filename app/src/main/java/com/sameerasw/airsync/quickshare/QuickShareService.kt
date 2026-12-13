@@ -86,8 +86,9 @@ class QuickShareService : Service() {
                 var lastUpdate = 0L
                 conn.onFileProgress =
                     { fileName, percent, bytesTransferred, totalSize, transferId ->
+                        FileShare.progress(id, transferId, bytesTransferred)
                         val now = System.currentTimeMillis()
-                        if (now - lastUpdate > 800) { // Throttle updates
+                        if (now - lastUpdate > 800 && !FileShare.isShown(id)) { // Throttle updates
                             val state = speedStates.getOrPut(transferId) {
                                 SpeedState(
                                     bytesTransferred,
@@ -141,13 +142,16 @@ class QuickShareService : Service() {
 
                 conn.onFileComplete = { fileName, transferId, success, uri ->
                     speedStates.remove(transferId)
+                    if (uri != null) FileShare.update(id) { it.copy(uris = it.uris + uri) }
                     com.sameerasw.airsync.utils.NotificationUtil.showFileComplete(
                         this@QuickShareService,
                         transferId.hashCode(),
                         fileName,
                         success,
                         isSending = false,
-                        contentUri = uri
+                        contentUri = uri,
+                        // The Island says so, but only for a moment.
+                        silent = FileShare.isShown(id)
                     )
                 }
             }
@@ -168,16 +172,36 @@ class QuickShareService : Service() {
                         deviceName.replace("’", "'").equals(pairedName.replace("’", "'"), ignoreCase = true)
                     )
 
+                    FileShare.start(
+                        FileShare(
+                            id, sending = false, device = deviceName,
+                            files = intro.file_metadata.map { it.name ?: "" }, size = intro.file_metadata.sumOf { it.size ?: 0L },
+                            stage = if (isMatched) FileShare.Stage.MOVING else FileShare.Stage.ASKING,
+                            pin = connection.ukey2Context?.authString,
+                        ),
+                        onAnswer = { accept ->
+                            serviceScope.launch {
+                                connection.sendSharingResponse(
+                                    if (accept) ConnectionResponseFrame.Status.ACCEPT else ConnectionResponseFrame.Status.REJECT
+                                )
+                            }
+                        },
+                        onCancel = { serviceScope.launch { connection.closeConnection() } },
+                    )
                     if (isMatched) {
                         Log.d(TAG, "Auto-accepting transfer from paired Mac: $deviceName")
                         connection.sendSharingResponse(ConnectionResponseFrame.Status.ACCEPT)
-                    } else {
+                    } else if (!FileShare.isShown(id)) {
                         showConsentNotification(id, deviceName, displayText)
                     }
                 }
             }
 
             connection.onFinished = {
+                val done = connection.transferredFiles.values.let { files -> files.isNotEmpty() && files.all { it.bytesTransferred >= it.size } }
+                if (done) FileShare.finish(id, FileShare.Stage.DONE)
+                else if (FileShare.current.value?.stage == FileShare.Stage.ASKING) FileShare.remove(id)
+                else FileShare.finish(id, FileShare.Stage.FAILED, getString(R.string.file_share_stopped))
                 activeConnections.remove(id)
                 val manager = getSystemService(NotificationManager::class.java)
                 manager.cancel(NOTIFICATION_ID + id.hashCode())
@@ -196,6 +220,7 @@ class QuickShareService : Service() {
         when (intent?.action) {
             ACTION_ACCEPT -> {
                 val id = intent.getStringExtra(EXTRA_CONNECTION_ID)
+                if (id != null) FileShare.update(id) { it.copy(stage = FileShare.Stage.MOVING) }
                 serviceScope.launch {
                     activeConnections[id]?.sendSharingResponse(ConnectionResponseFrame.Status.ACCEPT)
                 }
@@ -203,10 +228,11 @@ class QuickShareService : Service() {
 
             ACTION_REJECT -> {
                 val id = intent.getStringExtra(EXTRA_CONNECTION_ID)
+                if (id != null) FileShare.remove(id)
+                val connection = activeConnections.remove(id)
                 serviceScope.launch {
-                    activeConnections[id]?.sendSharingResponse(ConnectionResponseFrame.Status.REJECT)
+                    connection?.sendSharingResponse(ConnectionResponseFrame.Status.REJECT)
                 }
-                activeConnections.remove(id)
             }
 
             ACTION_START_DISCOVERY -> {

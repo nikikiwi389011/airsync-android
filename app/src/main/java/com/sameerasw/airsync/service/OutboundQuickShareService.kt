@@ -15,15 +15,22 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.sameerasw.airsync.R
 import com.sameerasw.airsync.data.local.DataStoreManager
+import com.sameerasw.airsync.quickshare.FileShare
 import com.sameerasw.airsync.quickshare.OutboundQuickShareConnection
 import com.sameerasw.airsync.quickshare.QuickShareDiscovery
 import com.sameerasw.airsync.utils.NotificationUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Foreground service that sends one or more files to the paired Mac via Quick Share, initiated
@@ -32,18 +39,57 @@ import java.net.Socket
  */
 class OutboundQuickShareService : Service() {
 
+    class OpenFile(val name: String, val content: InputStream)
+
     companion object {
+        private const val COPIES = "quickshare_outgoing"
         private const val TAG = "OutboundQuickShare"
         private const val NOTIFICATION_ID = 2101
         private const val CHANNEL_ID = "quick_share_send_channel"
         private const val DISCOVERY_TIMEOUT_MS = 15_000L
 
         const val EXTRA_URIS = "uris"
+        private const val EXTRA_SHARE_ID = "share_id"
 
-        fun start(context: Context, uris: List<Uri>) {
-            val intent = Intent(context, OutboundQuickShareService::class.java).apply {
-                putParcelableArrayListExtra(EXTRA_URIS, ArrayList(uris))
+        /** Files that were opened by the activity that was allowed to, by [FileShare] they're for. */
+        private val opened = ConcurrentHashMap<String, List<OpenFile>>()
+
+        @Volatile
+        var isRunning = false
+            private set
+
+        /** Sends what the Island already shows as [shareId]. */
+        fun start(context: Context, shareId: String, files: List<OpenFile>) {
+            opened[shareId] = files
+            start(context, Intent(context, OutboundQuickShareService::class.java).putExtra(EXTRA_SHARE_ID, shareId))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, OutboundQuickShareService::class.java))
+        }
+
+        /** Where a file can be copied to. All of them are deleted when this stops. */
+        fun newCopy(context: Context, name: String): File {
+            // Some apps name files with a whole path.
+            val safe = name.substringAfterLast('/').ifBlank { "file" }
+            val folder = File(context.cacheDir, COPIES).apply { mkdirs() }
+            var copy = File(folder, safe)
+            var counter = 1
+            while (copy.exists()) {
+                val base = safe.substringBeforeLast(".")
+                val ext = safe.substringAfterLast(".", "")
+                copy = File(folder, if (ext.isEmpty()) "$base ($counter)" else "$base ($counter).$ext")
+                counter++
             }
+            return copy
+        }
+
+        fun start(context: Context, uris: List<Uri>) = start(
+            context,
+            Intent(context, OutboundQuickShareService::class.java).putParcelableArrayListExtra(EXTRA_URIS, ArrayList(uris)),
+        )
+
+        private fun start(context: Context, intent: Intent) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -56,11 +102,13 @@ class OutboundQuickShareService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.IO)
     private var discovery: QuickShareDiscovery? = null
     private var connection: OutboundQuickShareConnection? = null
+    private var shareId = java.util.UUID.randomUUID().toString()
     @Volatile
     private var connecting = false
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         createNotificationChannel()
         dataStoreManager = DataStoreManager.getInstance(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -75,18 +123,24 @@ class OutboundQuickShareService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val uris: List<Uri> = intent?.getParcelableArrayListExtra(EXTRA_URIS) ?: emptyList()
-        if (uris.isEmpty()) {
+        val shownId = intent?.getStringExtra(EXTRA_SHARE_ID)
+        val open = shownId?.let(opened::remove)
+        var uris: List<Uri> = intent?.getParcelableArrayListExtra(EXTRA_URIS) ?: emptyList()
+        if (uris.isEmpty() && open == null) {
             Log.w(TAG, "No files to send, stopping")
             stopSelf()
             return START_NOT_STICKY
         }
 
+        if (shownId != null) shareId = shownId
+
         serviceScope.launch {
+            if (open != null) uris = copy(open)
             val pairedDevice = dataStoreManager.getLastConnectedDevice().first()
             if (pairedDevice == null) {
                 Log.w(TAG, "No paired Mac, cannot send")
                 updateNotification("No paired Mac found")
+                FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_not_found))
                 stopSelf()
                 return@launch
             }
@@ -101,15 +155,46 @@ class OutboundQuickShareService : Service() {
             if (files.isEmpty()) {
                 Log.w(TAG, "Could not read any of the shared files")
                 updateNotification("Couldn't read the selected file(s)")
+                FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_unreadable))
                 stopSelf()
                 return@launch
             }
 
             updateNotification("Looking for ${pairedDevice.name}...")
+            FileShare.start(
+                FileShare(
+                    shareId, sending = true, device = pairedDevice.name,
+                    files = files.map { it.name }, size = files.sumOf { it.size }, stage = FileShare.Stage.WAITING,
+                )
+            ) { stopSelf() }
             findAndSend(pairedDevice.name, ourName, files)
         }
 
         return START_NOT_STICKY
+    }
+
+    private suspend fun copy(files: List<OpenFile>): List<Uri> = try {
+        files.mapNotNull { file ->
+            try {
+                val copy = newCopy(this, file.name)
+                copy.outputStream().use { output ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val count = file.content.read(buffer)
+                        if (count < 0) break
+                        // Stops when it's cancelled.
+                        currentCoroutineContext().ensureActive()
+                        output.write(buffer, 0, count)
+                    }
+                }
+                Uri.fromFile(copy)
+            } catch (e: IOException) {
+                Log.e(TAG, "A file couldn't be copied", e)
+                null
+            }
+        }
+    } finally {
+        files.forEach { it.content.close() }
     }
 
     private fun findAndSend(
@@ -125,6 +210,7 @@ class OutboundQuickShareService : Service() {
             if (connection == null) {
                 Log.w(TAG, "Discovery timed out")
                 updateNotification("Couldn't find $macName")
+                FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_not_found))
                 d.stop()
                 kotlinx.coroutines.delay(2000)
                 stopSelf()
@@ -154,6 +240,7 @@ class OutboundQuickShareService : Service() {
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to connect to $macName", e)
                     updateNotification("Couldn't connect to $macName")
+                    FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_not_found))
                     kotlinx.coroutines.delay(2000)
                     stopSelf()
                 }
@@ -165,11 +252,13 @@ class OutboundQuickShareService : Service() {
         conn.onConnectionReady = { pin ->
             Log.d(TAG, "Connection ready, PIN: $pin")
             updateNotification("Connecting to $macName (PIN $pin)...")
+            FileShare.update(shareId) { it.copy(pin = pin) }
         }
 
         conn.onRejected = {
             Log.d(TAG, "Transfer rejected by $macName")
             updateNotification("$macName declined the transfer")
+            FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_declined))
             serviceScope.launch {
                 kotlinx.coroutines.delay(2000)
                 stopSelf()
@@ -178,8 +267,9 @@ class OutboundQuickShareService : Service() {
 
         var lastUpdate = 0L
         conn.onFileProgress = { fileName, percent, bytesTransferred, totalSize, transferId ->
+            FileShare.progress(shareId, transferId, bytesTransferred)
             val now = System.currentTimeMillis()
-            if (now - lastUpdate > 800) {
+            if (now - lastUpdate > 800 && !FileShare.isShown(shareId)) {
                 lastUpdate = now
                 NotificationUtil.showFileProgress(
                     this,
@@ -193,7 +283,7 @@ class OutboundQuickShareService : Service() {
         }
 
         conn.onFileComplete = { fileName, transferId, success ->
-            NotificationUtil.showFileComplete(
+            if (!FileShare.isShown(shareId)) NotificationUtil.showFileComplete(
                 this,
                 transferId.hashCode(),
                 fileName,
@@ -205,11 +295,13 @@ class OutboundQuickShareService : Service() {
         conn.onError = { e ->
             Log.e(TAG, "Transfer error", e)
             updateNotification("Failed to send to $macName")
+            FileShare.finish(shareId, FileShare.Stage.FAILED, getString(R.string.file_share_stopped))
         }
 
         conn.onFinished = {
             Log.d(TAG, "Transfer to $macName finished")
             updateNotification("Sent to $macName")
+            FileShare.finish(shareId, FileShare.Stage.DONE)
             serviceScope.launch {
                 kotlinx.coroutines.delay(1500)
                 stopSelf()
@@ -304,11 +396,13 @@ class OutboundQuickShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
+        serviceScope.cancel()
         discovery?.stop()
         connection?.closeConnection()
         // Clean up the cache copies QuickShareSendActivity made (see copyUrisToCache) now that
         // this transfer attempt is done, successful or not.
-        File(cacheDir, "quickshare_outgoing").deleteRecursively()
+        File(cacheDir, COPIES).deleteRecursively()
         super.onDestroy()
     }
 }

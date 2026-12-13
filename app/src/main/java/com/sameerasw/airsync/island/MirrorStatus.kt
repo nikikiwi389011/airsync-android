@@ -1,0 +1,37 @@
+package com.sameerasw.airsync.island
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.sameerasw.airsync.R
+import com.sameerasw.airsync.mac.MirrorGuard
+
+/** The Mac mirrors this phone. */
+@Composable
+fun MirrorStatus(accent: Color, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BadgedIcon(R.drawable.ic_cast_24, R.drawable.rounded_laptop_mac_24, accent)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                IslandText(stringResource(R.string.mirror_island_title), 16, FontWeight.SemiBold)
+                IslandText(stringResource(R.string.mirror_island_text), 13, color = Color.White.copy(alpha = 0.7f))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(stringResource(R.string.mirror_island_screen_off), Modifier.weight(1f), onClick = MirrorGuard::turnScreenOff)
+            Pill(stringResource(R.string.mirror_guard_end), Modifier.weight(1f), accent, inkOn(accent), MirrorGuard::endMirroring)
+        }
+    }
+}

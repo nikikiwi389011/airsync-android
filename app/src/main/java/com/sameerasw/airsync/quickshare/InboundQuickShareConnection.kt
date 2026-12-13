@@ -52,6 +52,7 @@ class InboundQuickShareConnection(
     private val executor = Executors.newSingleThreadExecutor()
     private var isRunning = true
     private var encryptionActive = false
+    private val finished = java.util.concurrent.atomic.AtomicBoolean()
 
     var endpointName: String? = null
         private set
@@ -326,6 +327,12 @@ class InboundQuickShareConnection(
             }
         }
         close()
+        // Also if it was cancelled or the connection broke.
+        reportFinished()
+    }
+
+    private fun reportFinished() {
+        if (!finished.getAndSet(true)) onFinished?.invoke(this)
     }
 
     private fun handleSharingFrame(frame: Frame) {
@@ -462,7 +469,7 @@ class InboundQuickShareConnection(
             // Check if all files are finished
             if (transferredFiles.values.all { it.outputStream == null }) {
                 Log.d(TAG, "All files transferred")
-                onFinished?.invoke(this)
+                reportFinished()
             }
         }
     }
@@ -478,7 +485,7 @@ class InboundQuickShareConnection(
         }
         executor.shutdownNow()
         if (wasRunning) {
-            onFinished?.invoke(this)
+            reportFinished()
         }
     }
 }
