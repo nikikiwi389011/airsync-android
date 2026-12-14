@@ -256,6 +256,21 @@
         </service>
 
 
+        <!-- Merges both devices' sound -->
+        <service
+            android:name=".service.MergeSoundTileService"
+            android:exported="true"
+            android:icon="@drawable/rounded_headphones_24"
+            android:label="@string/merged_sound_button"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <!-- Wake-up Service for receiving reconnection requests from Mac -->
         <service
             android:name=".service.WakeupService"

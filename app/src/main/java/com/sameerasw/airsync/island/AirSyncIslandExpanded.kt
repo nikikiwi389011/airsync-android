@@ -21,6 +21,10 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +52,14 @@ fun AirSyncIslandExpanded(
     state: AirSyncIslandState,
     /** Takes the Mac's place while sound is merged, or could be. */
     sound: MergedSound?,
+    /** Set while either device could play both sounds. */
+    choice: MergedSound.Choice?,
     /** The Mac's, while it plays the phone's sound. */
     volume: Int?,
     host: HostInfo?,
     onTouch: () -> Unit,
     onChoose: (Boolean) -> Unit,
+    onPick: (toPhone: Boolean) -> Unit,
     onAnswer: (Boolean) -> Unit,
     onCancel: () -> Unit,
     onOpenFiles: () -> Unit,
@@ -64,6 +71,8 @@ fun AirSyncIslandExpanded(
     onHeight: (Int) -> Unit,
     onSnapshot: (Bitmap) -> Unit,
 ) {
+    // The sound is merged, or can't be anymore.
+    var choosing by remember(choice != null) { mutableStateOf(false) }
     val density = LocalDensity.current
     val clearTop = with(density) { (host?.cameraClearancePx ?: 0).toDp() }
     val compactHeight = with(density) { (host?.compactHeightPx ?: 0).toDp() }
@@ -141,6 +150,18 @@ fun AirSyncIslandExpanded(
                         .padding(horizontal = sidePadding)
                         .padding(top = 16.dp, bottom = 6.dp),
                 )
+            } else if (choosing && choice != null) {
+                MergedSoundChooser(
+                    choice = choice,
+                    macName = state.name,
+                    accent = host?.accent?.let { Color(it) } ?: Color.White,
+                    onPick = onPick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = null, indication = null, onClick = onTouch)
+                        .padding(horizontal = sidePadding)
+                        .padding(top = 16.dp, bottom = 6.dp),
+                )
             } else if (state.webcam) {
                 WebcamStatus(
                     accent = host?.accent?.let { Color(it) } ?: Color.White,
@@ -209,6 +230,20 @@ fun AirSyncIslandExpanded(
                         onScreensaver,
                         Modifier.weight(1f),
                     )
+                    // Merged sound has its own button. The mirror and transfers take its place.
+                    if (choice != null && !state.mirroring && state.share == null) {
+                        ActionButton(
+                            R.drawable.rounded_headphones_24,
+                            // The whole name doesn't fit next to the others.
+                            stringResource(R.string.merged_sound_merge),
+                            if (choosing) host?.accent?.let { Color(it) } ?: Color.White else Color.White,
+                            {
+                                onTouch()
+                                choosing = !choosing
+                            },
+                            Modifier.weight(1f),
+                        )
+                    }
                     ActionButton(R.drawable.rounded_link_off_24, stringResource(R.string.disconnect), DangerTint, onDisconnect, Modifier.weight(1f))
                 } else {
                     ActionButton(R.drawable.rounded_sync_desktop_24, stringResource(R.string.island_reconnect), Color.White, onReconnect, Modifier.weight(1f))

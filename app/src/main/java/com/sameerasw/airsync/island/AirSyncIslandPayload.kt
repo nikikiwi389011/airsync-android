@@ -139,7 +139,7 @@ object AirSyncIslandPayload {
             !state.connected -> null
             state.mirroring || sound?.mirror == true -> badged(context, R.drawable.ic_cast_24, R.drawable.rounded_laptop_mac_24)
             sound != null -> badged(
-                context, R.drawable.rounded_headphones_24, if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24
+                context, if (sound.speakers) R.drawable.rounded_volume_up_24 else R.drawable.rounded_headphones_24, if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24
             )
             else -> null
         } ?: bitmap(context, MacModelMapper.getTileIconRes(state.name, state.model, state.deviceType))

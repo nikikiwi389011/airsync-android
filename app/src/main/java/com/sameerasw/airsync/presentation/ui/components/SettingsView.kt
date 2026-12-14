@@ -210,6 +210,10 @@ fun SettingsView(
                     isClipboardTileAdded = com.sameerasw.airsync.utils.QuickSettingsUtil.isQSTileAdded(
                         context,
                         com.sameerasw.airsync.service.ClipboardTileService::class.java
+                    ),
+                    isMergeSoundTileAdded = com.sameerasw.airsync.utils.QuickSettingsUtil.isQSTileAdded(
+                        context,
+                        com.sameerasw.airsync.service.MergeSoundTileService::class.java
                     )
                 )
             }

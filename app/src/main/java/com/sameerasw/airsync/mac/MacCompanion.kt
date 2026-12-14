@@ -51,6 +51,8 @@ object MacCompanion {
     private var audioOutput: AudioOutputMonitor? = null
     private var audioPlayer: MacAudioPlayer? = null
     private var audioSession: String? = null
+    /** Plays the Mac's sound without headphones, as the user chose this phone. */
+    private var audioOnSpeakers = false
     private var newPhotos: NewPhotos? = null
     private var soundOnMac = false
     private var volumeRelay: MacVolumeRelay? = null
@@ -208,6 +210,7 @@ object MacCompanion {
                 val player = MacAudioPlayer(app, key)
                 audioPlayer = player
                 audioSession = session
+                audioOnSpeakers = data.optBoolean("speakers")
                 player.start()
                 volumeRelay?.playsMac = true
                 send("audioReady", JSONObject().put("session", session).put("port", player.port))
@@ -334,12 +337,13 @@ object MacCompanion {
         audioPlayer?.stop()
         audioPlayer = null
         audioSession = null
+        audioOnSpeakers = false
         volumeRelay?.playsMac = false
     }
 
     private fun sendAudioOutput(data: JSONObject) {
         // The Mac stops too, but this is sooner.
-        if (!data.has("output")) stopAudio(null)
+        if (data.has("output")) audioOnSpeakers = false else if (!audioOnSpeakers) stopAudio(null)
         audioPlayer?.muted = data.optBoolean("inCall")
         send("audioOutput", data)
         if (macWaits && data.optBoolean("playing")) {

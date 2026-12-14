@@ -31,6 +31,7 @@ import com.sameerasw.airsync.utils.QuickSettingsUtil
 fun QuickSettingsTilesCard(
     isConnectionTileAdded: Boolean,
     isClipboardTileAdded: Boolean,
+    isMergeSoundTileAdded: Boolean,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -66,6 +67,17 @@ fun QuickSettingsTilesCard(
                 }
             )
         }
+        TileItem(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            title = stringResource(R.string.merged_sound_button),
+            iconRes = R.drawable.rounded_headphones_24,
+            isAdded = isMergeSoundTileAdded,
+            onClick = { context ->
+                QuickSettingsUtil.requestAddMergeSoundTile(context)
+            }
+        )
     }
 }
 

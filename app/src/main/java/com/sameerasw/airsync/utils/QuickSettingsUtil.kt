@@ -43,6 +43,15 @@ object QuickSettingsUtil {
         )
     }
 
+    fun requestAddMergeSoundTile(context: Context) {
+        requestAddTile(
+            context,
+            com.sameerasw.airsync.service.MergeSoundTileService::class.java,
+            context.getString(R.string.merged_sound_button),
+            R.drawable.rounded_headphones_24
+        )
+    }
+
     private fun requestAddTile(
         context: Context,
         serviceClass: Class<*>,

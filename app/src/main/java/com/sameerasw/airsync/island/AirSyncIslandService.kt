@@ -365,15 +365,21 @@ class AirSyncIslandService : ComposeIslandProviderService() {
             return
         }
         val sound by MergedSound.shown.collectAsState(null)
+        val choice by MergedSound.choice.collectAsState()
         AirSyncIslandExpanded(
             state = current,
             sound = sound,
+            choice = choice,
             volume = volume,
             host = hostInfoState.value,
             onTouch = { host?.keepAlive(itemKey) },
             onChoose = {
                 host?.keepAlive(itemKey)
                 MergedSound.choose(it)
+            },
+            onPick = {
+                host?.keepAlive(itemKey)
+                MergedSound.pick(it)
             },
             onAnswer = {
                 host?.keepAlive(itemKey)

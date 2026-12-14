@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sameerasw.airsync.R
@@ -144,9 +146,9 @@ fun MergedSoundStatus(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (sound.mirror) BadgedIcon(R.drawable.ic_cast_24, R.drawable.rounded_laptop_mac_24, accent)
             else BadgedIcon(
-                R.drawable.rounded_headphones_24,
+                if (sound.speakers) R.drawable.rounded_volume_up_24 else R.drawable.rounded_headphones_24,
                 if (sound.toPhone) R.drawable.ic_smartphone_24 else R.drawable.rounded_laptop_mac_24,
-                accent, showsBadge = place != null,
+                accent, showsBadge = place != null || sound.speakers,
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -179,6 +181,62 @@ fun MergedSoundStatus(
                 IslandText("$volume%", 13, color = Color.White.copy(alpha = 0.7f))
             }
         }
+    }
+}
+
+/** Asks which device should play both devices' sound. */
+@Composable
+internal fun MergedSoundChooser(
+    choice: MergedSound.Choice,
+    macName: String,
+    accent: Color,
+    onPick: (toPhone: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BadgedIcon(R.drawable.rounded_headphones_24, R.drawable.ic_smartphone_24, accent, showsBadge = false)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                IslandText(stringResource(R.string.merged_sound_ask), 16, FontWeight.SemiBold)
+                IslandText(
+                    if (choice.connecting) stringResource(R.string.merged_sound_choose_connecting)
+                    else choice.problem ?: stringResource(R.string.merged_sound_choose_text),
+                    13, color = Color.White.copy(alpha = 0.7f),
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val speakers = stringResource(R.string.merged_sound_choose_speakers)
+            DeviceOption(
+                R.drawable.ic_smartphone_24, stringResource(R.string.merged_sound_choose_phone), choice.phoneOutput ?: speakers,
+                accent, !choice.connecting, Modifier.weight(1f),
+            ) { onPick(true) }
+            DeviceOption(
+                R.drawable.rounded_laptop_mac_24, macName.ifBlank { stringResource(R.string.merged_sound_choose_mac) }, choice.macOutput ?: speakers,
+                accent, !choice.connecting, Modifier.weight(1f),
+            ) { onPick(false) }
+        }
+    }
+}
+
+@Composable
+private fun DeviceOption(
+    @DrawableRes icon: Int, name: String, output: String, accent: Color, enabled: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.5f)
+            .padding(vertical = 14.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = accent)
+        Spacer(Modifier.height(6.dp))
+        Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = IslandFontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(output, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, fontFamily = IslandFontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
