@@ -448,6 +448,7 @@ object WebSocketMessageHandler {
 
     private fun handlePing(context: Context) {
         try {
+            com.sameerasw.airsync.service.AirSyncService.keepRunning(context)
             // Reply immediately with lightweight pong message to keep session active
             val pongJson = "{\"type\":\"pong\",\"data\":{}}"
             WebSocketUtil.sendMessage(pongJson)

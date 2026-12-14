@@ -60,7 +60,11 @@ object MacCompanion {
     private val connectionListener: (Boolean) -> Unit = { main.post(::update) }
 
     private val stateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = sendState()
+        override fun onReceive(context: Context, intent: Intent) {
+            // Nothing is heard from the Mac during deep sleep, so it can have been gone for a while.
+            if (intent.action == Intent.ACTION_SCREEN_ON) WebSocketUtil.checkAlive()
+            sendState()
+        }
     }
 
     fun start(service: Context) {

@@ -44,6 +44,7 @@ class AirSyncService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var connectedDeviceName: String? = null
     private var isScanning = false
+    private var isSyncing = false
 
     private var webDavServer: WebDavServer? = null
     private var webDavJob: Job? = null
@@ -117,6 +118,7 @@ class AirSyncService : Service() {
     private fun startScanning() {
         Log.d(TAG, "Starting AirSync scanning mode")
         isScanning = true
+        isSyncing = false
         connectedDeviceName = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -213,12 +215,13 @@ class AirSyncService : Service() {
     }
 
     private fun startSync() {
-        if (!isScanning && connectedDeviceName != null) {
+        if (isSyncing) {
             Log.d(TAG, "AirSync foreground service already in sync state, ignoring")
             return
         }
         Log.d(TAG, "Starting AirSync foreground service (connected)")
         isScanning = false
+        isSyncing = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -245,6 +248,7 @@ class AirSyncService : Service() {
 
     private fun stopSync() {
         Log.d(TAG, "Stopping AirSync foreground service")
+        isSyncing = false
         webDavJob?.cancel()
         webDavJob = null
         stopWebDavServer()
@@ -281,6 +285,8 @@ class AirSyncService : Service() {
                     }
                     WebSocketUtil.onNetworkAvailable(applicationContext)
                 }
+
+                override fun onLost(network: Network) = WebSocketUtil.checkAlive()
             }
 
             connectivityManager.registerNetworkCallback(builder.build(), networkCallback!!)
@@ -305,6 +311,8 @@ class AirSyncService : Service() {
     }
 
     private fun updateNotification() {
+        // It would stay, and go on saying what was true then.
+        if (serviceInstance !== this) return
         try {
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.notify(NOTIFICATION_ID, buildNotification())
@@ -399,6 +407,7 @@ class AirSyncService : Service() {
         MacDeviceStatusManager.stopMonitoring()
         MacDeviceStatusManager.cleanup(this)
         scope.coroutineContext.cancel()
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         super.onDestroy()
     }
 
@@ -446,6 +455,19 @@ class AirSyncService : Service() {
                     putExtra(EXTRA_DEVICE_NAME, deviceName)
                 }
                 startAction(context, intent)
+            }
+        }
+
+        private var triedAt = 0L
+
+        /** Any thread. Called while connected, as file sharing and the Island need it. */
+        fun keepRunning(context: Context) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (isRunning() || now - triedAt < 60_000) return
+            triedAt = now
+            Log.w(TAG, "Connected without the service, starting it again")
+            CoroutineScope(Dispatchers.IO).launch {
+                start(context.applicationContext, DataStoreManager.getInstance(context).getLastConnectedDevice().first()?.name)
             }
         }
 

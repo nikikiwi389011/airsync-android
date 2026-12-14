@@ -57,6 +57,10 @@ object WebSocketUtil {
 
     // Transport state: true after OkHttp onOpen, false after closing/failure/disconnect
     private val isSocketOpen = AtomicBoolean(false)
+
+    /** When the Mac last said anything. It does every few seconds. */
+    @Volatile private var heardAt = 0L
+    private const val SILENT_MS = 30_000L
     private val handshakeCompleted = AtomicBoolean(false)
     private val connectionStarted = AtomicBoolean(false)
     private val failedAttempts = java.util.concurrent.atomic.AtomicInteger(0)
@@ -146,6 +150,18 @@ object WebSocketUtil {
 
         // Validate local network IP
         CoroutineScope(Dispatchers.IO).launch {
+            // Connecting by hand ends the pause, and nothing else connects during it. Everything that says what it's connected to
+            // is off then.
+            val store = com.sameerasw.airsync.data.local.DataStoreManager.getInstance(context)
+            if (store.isAppPaused().first()) {
+                if (!manualAttempt) {
+                    Log.d(TAG, "Paused, so not connecting")
+                    onConnectionStatus?.invoke(false)
+                    return@launch
+                }
+                store.setAppPaused(false)
+            }
+
             // Handle multiple IPs if provided (comma-separated)
             val ipList =
                 ipAddress.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -318,6 +334,7 @@ object WebSocketUtil {
                             }
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
+                                if (webSocket == WebSocketUtil.webSocket) heardAt = android.os.SystemClock.elapsedRealtime()
                                 Log.d(TAG, "RAW WebSocket message received: ${text}...")
                                 val decryptedMessage = currentSymmetricKey?.let { key ->
                                     val decrypted = CryptoUtil.decryptMessage(text, key)
@@ -938,6 +955,11 @@ object WebSocketUtil {
             try {
                 val ds = com.sameerasw.airsync.data.local.DataStoreManager.getInstance(context)
                 manualDisconnectSave?.join()
+                if (ds.isAppPaused().first()) {
+                    Log.d(TAG, "Paused, so not reconnecting")
+                    autoReconnectActive.set(false)
+                    return@launch
+                }
 
                 // 1. Retry Loop (Try last known IPs immediately and periodically)
                 launch {
@@ -1075,6 +1097,20 @@ object WebSocketUtil {
         // Only if not already connected over Wi-Fi or connecting. With Nearby Devices it waits until that's gone.
         if (isConnected.get() || isConnecting.get()) return
         tryStartAutoReconnect(context)
+    }
+
+    /** Any thread. Ends a connection that the Mac isn't at the other end of anymore, once it had a moment to say something. */
+    fun checkAlive() {
+        val socket = webSocket ?: return
+        if (!isConnected.get()) return
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val silent = android.os.SystemClock.elapsedRealtime() - heardAt
+            if (socket === webSocket && isConnected.get() && silent > SILENT_MS) {
+                Log.w(TAG, "Nothing from the Mac for ${silent / 1000} s, so it's gone")
+                // Ends up in onFailure.
+                socket.cancel()
+            }
+        }, 4_000)
     }
 
     /** A network came back, so don't wait for the next retry. */
