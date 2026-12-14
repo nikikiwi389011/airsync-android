@@ -31,7 +31,7 @@ import org.json.JSONObject
  * only, unless noted.
  *
  * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`,
- * `audioAnswer`, `audioVolume` and `mirrorTouch`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
+ * `audioAnswer`, `audioVolume`, `mirrorTouch` and `newPhotos`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
  * `audioStatus`, `macVolume` and `mirrorScreen`.
  */
 object MacCompanion {
@@ -45,6 +45,7 @@ object MacCompanion {
     private var audioOutput: AudioOutputMonitor? = null
     private var audioPlayer: MacAudioPlayer? = null
     private var audioSession: String? = null
+    private var newPhotos: NewPhotos? = null
     private var soundOnMac = false
     private var volumeRelay: MacVolumeRelay? = null
     /** The Mac starts once something plays here, which takes it a moment. */
@@ -72,6 +73,7 @@ object MacCompanion {
         val app = service.applicationContext
         context = app
         finder = PhoneFinder(app, main, ::sendState)
+        newPhotos = NewPhotos(app, main) { send("newPhotos", it) }
         island = EssentialsIslandLink(app, main)
         audioOutput = AudioOutputMonitor(app, main, ::sendAudioOutput) { audioPlayer?.muted = true }
         volumeRelay = MacVolumeRelay(app, main) { audioOutput?.goesToMac }
@@ -100,6 +102,8 @@ object MacCompanion {
             audioOutput?.stop()
         }
         connected = false
+        newPhotos?.stop()
+        newPhotos = null
         volumeRelay?.stop()
         volumeRelay?.playsMac = false
         volumeRelay = null
@@ -130,9 +134,11 @@ object MacCompanion {
                     addAction(Intent.ACTION_USER_PRESENT)
                 })
                 sendState()
+                newPhotos?.start()
                 audioOutput?.start()
             } else {
                 app.unregisterReceiver(stateReceiver)
+                newPhotos?.stop()
                 audioOutput?.stop()
                 stopAudio(null)
                 // Its sound is about to come out of the phone's speaker.
