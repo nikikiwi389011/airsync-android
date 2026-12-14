@@ -209,6 +209,17 @@ By tapping "Agree and open settings" you consent to this use.</string>
     <string name="mirror_guard_show">Show screen</string>
     <string name="mirror_guard_end">End mirroring</string>
     <string name="mirror_guard_keep">Keep screen off</string>
+    <string name="webcam_title">Webcam for your Mac</string>
+    <string name="webcam_text">Your Mac is using this phone\'s camera.</string>
+    <string name="webcam_starting">Starting the camera…</string>
+    <string name="webcam_front">Use front camera</string>
+    <string name="webcam_back">Use back camera</string>
+    <string name="webcam_stop">Stop webcam</string>
+    <string name="webcam_controls">Controls</string>
+    <string name="webcam_channel">Webcam</string>
+    <string name="webcam_channel_ask">Webcam requests</string>
+    <string name="webcam_notification">The camera is on. Tap for its controls.</string>
+    <string name="webcam_notification_ask">Tap to turn on the camera.</string>
     <string name="mirror_island_title">Screen mirroring</string>
     <string name="mirror_island_text">Your Mac is mirroring this phone</string>
     <string name="mirror_island_screen_off">Turn screen off</string>

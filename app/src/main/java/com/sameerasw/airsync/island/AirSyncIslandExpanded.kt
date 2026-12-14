@@ -141,6 +141,15 @@ fun AirSyncIslandExpanded(
                         .padding(horizontal = sidePadding)
                         .padding(top = 16.dp, bottom = 6.dp),
                 )
+            } else if (state.webcam) {
+                WebcamStatus(
+                    accent = host?.accent?.let { Color(it) } ?: Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = null, indication = null, onClick = onTouch)
+                        .padding(horizontal = sidePadding)
+                        .padding(top = 16.dp, bottom = 6.dp),
+                )
             } else if (state.connected && state.mirroring) {
                 MirrorStatus(
                     accent = host?.accent?.let { Color(it) } ?: Color.White,

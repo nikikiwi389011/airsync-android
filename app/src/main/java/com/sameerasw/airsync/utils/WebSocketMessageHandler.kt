@@ -99,6 +99,9 @@ object WebSocketMessageHandler {
                 "mirrorDrag" -> MacCompanion.mirrorDrag(data)
                 "mirrorOffer" -> MacCompanion.mirrorOffer(context, data)
                 "audioStatus" -> MacCompanion.audioStatus(data)
+                "webcamStart" -> MacCompanion.webcamStart(context, data)
+                "webcamSet" -> MacCompanion.webcamSet(data)
+                "webcamStop" -> MacCompanion.webcamStop(context)
                 else -> {
                     Log.w(TAG, "Unknown message type: $type")
                 }

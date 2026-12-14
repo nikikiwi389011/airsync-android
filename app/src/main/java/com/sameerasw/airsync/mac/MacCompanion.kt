@@ -18,6 +18,8 @@ import android.view.KeyEvent
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.utils.MediaControlUtil
 import com.sameerasw.airsync.utils.WebSocketUtil
+import com.sameerasw.airsync.webcam.PhoneCamera
+import com.sameerasw.airsync.webcam.WebcamService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,8 +33,8 @@ import org.json.JSONObject
  * only, unless noted.
  *
  * Messages to the Mac: `phoneState`, `islandIcon`, `islandItems`, `audioOutput`, `audioReady`,
- * `audioAnswer`, `audioVolume`, `mirrorTouch` and `newPhotos`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
- * `audioStatus`, `macVolume` and `mirrorScreen`.
+ * `audioAnswer`, `audioVolume`, `mirrorTouch`, `newPhotos`, `webcamReady` and `webcamState`. From the Mac: `findPhone`, `islandAction`, `audioStart`, `audioStop`, `audioToMac`,
+ * `audioStatus`, `macVolume`, `mirrorScreen`, `webcamStart`, `webcamSet` and `webcamStop`.
  */
 object MacCompanion {
     private const val TAG = "MacCompanion"
@@ -104,6 +106,7 @@ object MacCompanion {
         connected = false
         newPhotos?.stop()
         newPhotos = null
+        PhoneCamera.stop()
         volumeRelay?.stop()
         volumeRelay?.playsMac = false
         volumeRelay = null
@@ -217,6 +220,22 @@ object MacCompanion {
     fun mirrorOffer(context: Context, data: JSONObject) {
         val app = context.applicationContext
         main.post { MirrorOffer.macSaid(app, data) }
+    }
+
+    /** Any thread. The Mac wants to use this phone's camera. */
+    fun webcamStart(context: Context, data: JSONObject) =
+        WebcamService.ask(context.applicationContext, WebcamService.Request(data.optString("session"), data.optBoolean("wide")))
+
+    /** Any thread. */
+    fun webcamSet(data: JSONObject) {
+        if (data.has("wide")) PhoneCamera.setWide(data.optBoolean("wide"))
+        if (data.has("lens")) PhoneCamera.choose(data.optInt("lens", -1))
+    }
+
+    /** Any thread. */
+    fun webcamStop(context: Context) {
+        WebcamService.cancel(context)
+        PhoneCamera.stop()
     }
 
     /** Any thread. */

@@ -135,6 +135,7 @@ object AirSyncIslandPayload {
     private fun macIcon(context: Context, state: AirSyncIslandState): Bitmap? {
         val sound = state.sound?.takeIf { it.state == MergedSound.State.PLAYING || it.state == MergedSound.State.READY }
         return when {
+            state.webcam -> badged(context, R.drawable.rounded_videocam_24, R.drawable.rounded_laptop_mac_24)
             !state.connected -> null
             state.mirroring || sound?.mirror == true -> badged(context, R.drawable.ic_cast_24, R.drawable.rounded_laptop_mac_24)
             sound != null -> badged(

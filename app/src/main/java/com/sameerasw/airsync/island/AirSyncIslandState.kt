@@ -21,6 +21,8 @@ data class AirSyncIslandState(
     val macVolume: Int? = null,
     /** The Mac mirrors this phone. */
     val mirroring: Boolean = false,
+    /** This phone is the Mac's webcam. */
+    val webcam: Boolean = false,
     /** Files are being dragged, which could be dropped here. */
     val drop: FileDrop.State? = null,
     /** Files on their way to or from another device. */

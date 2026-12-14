@@ -20,6 +20,7 @@ import com.sameerasw.airsync.quickshare.FileShare
 import com.sameerasw.airsync.utils.MacDeviceStatusManager
 import com.sameerasw.airsync.utils.MacRemoteActions
 import com.sameerasw.airsync.utils.WebSocketUtil
+import com.sameerasw.airsync.webcam.PhoneCamera
 import com.sameerasw.island.sdk.HostInfo
 import com.sameerasw.island.sdk.IslandHostHandle
 import com.sameerasw.island.sdk.compose.ComposeIslandProviderService
@@ -119,6 +120,8 @@ class AirSyncIslandService : ComposeIslandProviderService() {
                 )
             }.combine(combine(MirrorGuard.shown, MergedSound.mirrored, Boolean::or)) { next, mirrored ->
                 next.copy(mirroring = mirrored)
+            }.combine(PhoneCamera.state) { next, camera ->
+                next.copy(webcam = camera != null)
             }.combine(FileDrop.state) { next, drop ->
                 next.copy(drop = drop)
             }.combine(FileShare.current) { next, share ->
