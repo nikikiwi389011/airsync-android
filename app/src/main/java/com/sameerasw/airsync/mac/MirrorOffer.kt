@@ -5,14 +5,17 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Display
 import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
@@ -54,6 +57,8 @@ internal object MirrorOffer {
 
     private var service: AccessibilityService? = null
     private var offer: Offer? = null
+    /** Not dragged: the Mac opens them in an app once they're here. */
+    private val opening = mutableMapOf<String, Offer>()
     private var window: View? = null
 
     /** The drag is this one, rather than one to send to the Mac. */
@@ -72,6 +77,8 @@ internal object MirrorOffer {
         val id = data.optString("id")
         when (data.optString("action")) {
             "enter" -> enter(context, id, data)
+            "open" -> open(context, id, data)
+            "openSent" -> opening.remove(id)?.let { openReady(context, it, data) }
             "cancel" -> if (offer?.id == id) cancel() else tell("offerEnded", id)
             "sent" -> offer?.takeIf { it.id == id }?.let { arrive(context, it, data.optJSONArray("sizes") ?: JSONArray()) }
         }
@@ -79,16 +86,45 @@ internal object MirrorOffer {
 
     private fun enter(context: Context, id: String, data: JSONObject) {
         cancel()
+        val next = prepare(context, id, data) ?: return tell("offerFailed", id)
+        offer = next
+        val canDrag = data.optBoolean("drag") && addWindow(next, data.optInt("display", Display.DEFAULT_DISPLAY))
+        if (!canDrag) tell("offerSave", id, next.folder)
+    }
+
+    private fun open(context: Context, id: String, data: JSONObject) {
+        val next = prepare(context, id, data) ?: return tell("openFailed", id)
+        opening[id] = next
+        tell("openFolder", id, next.folder)
+    }
+
+    /** The Mac starts the app itself, on the display that the app has there. */
+    private fun openReady(context: Context, offer: Offer, data: JSONObject) {
+        val app = data.optString("package")
+        scope.launch {
+            val uris = try {
+                check(receive(offer, data.optJSONArray("sizes") ?: JSONArray())) { "The files didn't arrive" }
+                offer.files.map { uri(context, it) }.onEach {
+                    context.grantUriPermission(app, it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't open files in $app", e)
+                return@launch tell("openFailed", offer.id)
+            }
+            FileDrop.tell("openReady", JSONObject().put("id", offer.id).put("uris", JSONArray(uris.map(Uri::toString))))
+        }
+    }
+
+    /** A folder for the files. */
+    private fun prepare(context: Context, id: String, data: JSONObject): Offer? {
         val root = context.getExternalFilesDir(null)?.let { File(it, "mirror_offer") }
         val list = data.optJSONArray("files")
-        if (root == null || list == null || list.length() == 0 || id.isEmpty() || !id.all(Char::isDigit)) {
-            return tell("offerFailed", id)
-        }
+        if (root == null || list == null || list.length() == 0 || id.isEmpty() || !id.all(Char::isDigit)) return null
         // Apps can still read the last ones. Folders are named after when they were made.
         val limit = System.currentTimeMillis() - KEEP_MS
         root.listFiles()?.forEach { if ((it.name.toLongOrNull() ?: 0) < limit) it.deleteRecursively() }
         val folder = File(root, id)
-        if (!folder.mkdirs()) return tell("offerFailed", id)
+        if (!folder.mkdirs()) return null
 
         val names = mutableSetOf<String>()
         val types = mutableListOf<String>()
@@ -97,10 +133,7 @@ internal object MirrorOffer {
             types += file.optString("type").ifBlank { "application/octet-stream" }
             File(folder, uniqueName(file.optString("name"), names))
         }
-        val next = Offer(id, folder, files, types)
-        offer = next
-        val canDrag = data.optBoolean("drag") && service != null && addWindow(next)
-        if (!canDrag) tell("offerSave", id, folder)
+        return Offer(id, folder, files, types)
     }
 
     private fun uniqueName(name: String, taken: MutableSet<String>): String {
@@ -114,8 +147,8 @@ internal object MirrorOffer {
         return next
     }
 
-    private fun addWindow(offer: Offer): Boolean {
-        val service = service ?: return false
+    private fun addWindow(offer: Offer, display: Int): Boolean {
+        val service = service?.let { FileDrop.onDisplay(it, display) } ?: return false
         val view = View(service)
         view.setOnTouchListener { _, event ->
             // A finger has the touchscreen's id, and the Mac's clicks have none.
@@ -211,16 +244,7 @@ internal object MirrorOffer {
 
     private fun arrive(context: Context, offer: Offer, sizes: JSONArray) {
         scope.launch {
-            val worked = withContext(Dispatchers.IO) {
-                // ADB can be done a moment before the files are.
-                val parts = offer.files.indices.map { File(offer.folder, "part$it") }
-                val until = System.currentTimeMillis() + ARRIVE_MS
-                while (!parts.indices.all { parts[it].length() == sizes.optLong(it, -1) } ) {
-                    if (System.currentTimeMillis() > until) return@withContext false
-                    delay(50)
-                }
-                parts.indices.all { parts[it].renameTo(offer.files[it]) }
-            }
+            val worked = receive(offer, sizes)
             if (this@MirrorOffer.offer !== offer || offer.cancelled) return@launch
             if (!worked) {
                 Log.w(TAG, "The files didn't arrive")
@@ -232,6 +256,17 @@ internal object MirrorOffer {
             // The Mac lets go now.
             if (isDragging) tell("offerArrived", offer.id) else save(offer, context)
         }
+    }
+
+    private suspend fun receive(offer: Offer, sizes: JSONArray): Boolean = withContext(Dispatchers.IO) {
+        // ADB can be done a moment before the files are.
+        val parts = offer.files.indices.map { File(offer.folder, "part$it") }
+        val until = System.currentTimeMillis() + ARRIVE_MS
+        while (!parts.indices.all { parts[it].length() == sizes.optLong(it, -1) }) {
+            if (System.currentTimeMillis() > until) return@withContext false
+            delay(50)
+        }
+        parts.indices.all { parts[it].renameTo(offer.files[it]) }
     }
 
     private fun save(offer: Offer, context: Context? = service) {

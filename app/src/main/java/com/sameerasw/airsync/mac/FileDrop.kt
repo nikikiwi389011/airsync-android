@@ -3,12 +3,15 @@ package com.sameerasw.airsync.mac
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipDescription
 import android.content.ContentResolver
+import android.content.Context
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
 import android.util.Log
+import android.view.Display
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
@@ -61,7 +64,12 @@ object FileDrop {
     private var expandedBottom = 0
 
     private var service: AccessibilityService? = null
-    private var listener: View? = null
+
+    /** By display. Apps that the Mac shows in windows have displays of their own. */
+    private val listeners = mutableMapOf<Int, View>()
+
+    /** Where the files are dragged. */
+    private var place: Context? = null
     private var target: View? = null
     private var dropped: DragEvent? = null
     private var dragging = false
@@ -85,19 +93,40 @@ object FileDrop {
     internal fun listen(next: AccessibilityService?) {
         if (next === service) return
         stop()
-        listener?.let(::remove)
-        listener = null
+        listeners.values.forEach(::remove)
+        listeners.clear()
+        place = next
         service = next
-        if (next == null) return
-        listener = View(next).also { view ->
-            view.setOnDragListener { _, event ->
-                when (event.action) {
-                    DragEvent.ACTION_DRAG_STARTED -> if (!MirrorOffer.isDragging && isFile(event)) start()
-                    DragEvent.ACTION_DRAG_ENDED -> stop()
-                }
-                true
+        if (next != null) listenOn(Display.DEFAULT_DISPLAY)
+    }
+
+    private fun listenOn(display: Int, tries: Int = 5) {
+        if (display in listeners) return
+        val context = service?.let { onDisplay(it, display) } ?: return
+        val view = View(context)
+        view.setOnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> if (!MirrorOffer.isDragging && isFile(event)) start(context)
+                DragEvent.ACTION_DRAG_ENDED -> if (place === context) stop()
             }
-            if (!add(view, params(1, 1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE))) listener = null
+            true
+        }
+        if (add(view, params(1, 1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE))) {
+            listeners[display] = view
+        } else if (tries > 1) {
+            // The service can only use a new display after a moment.
+            main.postDelayed({ if (service != null) listenOn(display, tries - 1) }, 500)
+        }
+    }
+
+    /** For windows there. Null if it's gone. */
+    internal fun onDisplay(service: AccessibilityService, display: Int): Context? {
+        if (display == Display.DEFAULT_DISPLAY) return service
+        return try {
+            service.getSystemService(DisplayManager::class.java).getDisplay(display)?.let(service::createDisplayContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't use display $display", e)
+            null
         }
     }
 
@@ -128,6 +157,9 @@ object FileDrop {
                 stopOffering()
                 if (dragging) offerIsland()
             }
+            // Not about a drag: a window of the Mac's has this display now, or its display is gone.
+            "display" -> id.toIntOrNull()?.let { listenOn(it) }
+            "displayGone" -> id.toIntOrNull()?.takeIf { it != Display.DEFAULT_DISPLAY }?.let { listeners.remove(it) }?.let(::remove)
             "done" -> service?.let { MirrorDropActivity.clear(it, id) }
         }
     }
@@ -149,7 +181,8 @@ object FileDrop {
         return types.any { !it.startsWith("text/plain") && !it.startsWith("text/html") && !it.contains("vnd.android.") }
     }
 
-    private fun start() {
+    private fun start(context: Context) {
+        place = context
         dragging = true
         inMirror = false
         tell("start")
@@ -157,7 +190,7 @@ object FileDrop {
     }
 
     private fun offerIsland() {
-        if (inMirror || !MergedSound.islandConnected.value) return
+        if (inMirror || place !== service || !MergedSound.islandConnected.value) return
         mutableState.value = State.DRAGGING
         addTarget()
         main.removeCallbacks(raise)
@@ -188,8 +221,7 @@ object FileDrop {
     }
 
     private fun addTarget() {
-        val service = service ?: return
-        val view = View(service)
+        val view = View(place ?: return)
         view.setOnDragListener { _, event -> target !== view || onDrag(event) }
         if (add(view, targetParams())) target = view
     }
@@ -278,10 +310,11 @@ object FileDrop {
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
-    private fun windows() = service?.getSystemService(WindowManager::class.java)
+    private fun windows() = place?.getSystemService(WindowManager::class.java)
 
     private fun add(view: View, params: WindowManager.LayoutParams): Boolean = try {
-        windows()?.addView(view, params) != null
+        view.context.getSystemService(WindowManager::class.java).addView(view, params)
+        true
     } catch (e: Exception) {
         Log.w(TAG, "Couldn't add a window", e)
         false
@@ -289,7 +322,7 @@ object FileDrop {
 
     private fun remove(view: View) {
         // Not in the middle of its own event.
-        val windows = windows()
-        main.post { runCatching { windows?.removeViewImmediate(view) } }
+        val windows = view.context.getSystemService(WindowManager::class.java)
+        main.post { runCatching { windows.removeViewImmediate(view) } }
     }
 }

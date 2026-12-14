@@ -241,7 +241,8 @@ object JsonUtil {
      */
     fun createAppIconsJson(
         apps: List<com.sameerasw.airsync.domain.model.NotificationApp>,
-        iconMap: Map<String, String>
+        iconMap: Map<String, String>,
+        fileTypes: Map<String, Set<String>> = emptyMap()
     ): String {
         val appEntries = apps.joinToString(",") { app ->
             val iconData = iconMap[app.packageName] ?: ""
@@ -250,7 +251,8 @@ object JsonUtil {
                 "name": "${escape(app.appName)}",
                 "icon": "$iconData",
                 "listening": ${app.isEnabled},
-                "systemApp": ${app.isSystemApp}
+                "systemApp": ${app.isSystemApp},
+                "types": ${org.json.JSONArray(fileTypes[app.packageName].orEmpty())}
             }
             """.trimIndent()
         }

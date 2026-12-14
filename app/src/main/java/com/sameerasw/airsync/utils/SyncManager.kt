@@ -2,6 +2,7 @@ package com.sameerasw.airsync.utils
 
 import android.content.Context
 import android.util.Log
+import com.sameerasw.airsync.mac.AppFileTypes
 import com.sameerasw.airsync.data.local.DataStoreManager
 import com.sameerasw.airsync.domain.model.AudioInfo
 import com.sameerasw.airsync.domain.model.BatteryInfo
@@ -471,7 +472,7 @@ object SyncManager {
 
             if (iconMap.isNotEmpty()) {
                 // Create and send app icons JSON
-                val appIconsJson = JsonUtil.createAppIconsJson(allApps, iconMap)
+                val appIconsJson = JsonUtil.createAppIconsJson(allApps, iconMap, AppFileTypes.all(context))
 
                 if (WebSocketUtil.sendMessage(appIconsJson)) {
                     Log.d(
@@ -576,7 +577,7 @@ object SyncManager {
                     return@launch
                 }
 
-                val appIconsJson = JsonUtil.createAppIconsJson(apps, iconMap)
+                val appIconsJson = JsonUtil.createAppIconsJson(apps, iconMap, AppFileTypes.all(context))
                 if (WebSocketUtil.sendMessage(appIconsJson)) {
                     Log.d(
                         TAG,

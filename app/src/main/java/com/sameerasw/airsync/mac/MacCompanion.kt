@@ -16,7 +16,9 @@ import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import com.sameerasw.airsync.data.local.DataStoreManager
+import com.sameerasw.airsync.utils.AppUtil
 import com.sameerasw.airsync.utils.MediaControlUtil
+import com.sameerasw.airsync.utils.SyncManager
 import com.sameerasw.airsync.utils.WebSocketUtil
 import com.sameerasw.airsync.webcam.PhoneCamera
 import com.sameerasw.airsync.webcam.WebcamService
@@ -39,6 +41,8 @@ import org.json.JSONObject
 object MacCompanion {
     private const val TAG = "MacCompanion"
     private const val HOLD_MS = 6000L
+    /** Several can come at once. */
+    private const val APPS_MS = 3000L
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
     private var scope: CoroutineScope? = null
@@ -68,6 +72,20 @@ object MacCompanion {
             if (intent.action == Intent.ACTION_SCREEN_ON) WebSocketUtil.checkAlive()
             sendState()
         }
+    }
+
+    /** The Mac has the same apps. An update doesn't change that. */
+    private val appReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            main.removeCallbacks(sendApps)
+            main.postDelayed(sendApps, APPS_MS)
+        }
+    }
+
+    private val sendApps = Runnable {
+        val app = context ?: return@Runnable
+        scope?.launch(Dispatchers.IO) { SyncManager.sendOptimizedAppIcons(app, AppUtil.getLauncherPackageNames(app)) }
     }
 
     fun start(service: Context) {
@@ -101,9 +119,12 @@ object MacCompanion {
         scope = null
         if (connected) {
             app.unregisterReceiver(stateReceiver)
+            app.unregisterReceiver(appReceiver)
+            main.removeCallbacks(sendApps)
             audioOutput?.stop()
         }
         connected = false
+        ScreenKeeper.stop()
         newPhotos?.stop()
         newPhotos = null
         PhoneCamera.stop()
@@ -136,11 +157,18 @@ object MacCompanion {
                     addAction(Intent.ACTION_SCREEN_OFF)
                     addAction(Intent.ACTION_USER_PRESENT)
                 })
+                app.registerReceiver(appReceiver, IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REMOVED)
+                    addDataScheme("package")
+                })
                 sendState()
                 newPhotos?.start()
                 audioOutput?.start()
             } else {
                 app.unregisterReceiver(stateReceiver)
+                app.unregisterReceiver(appReceiver)
+                main.removeCallbacks(sendApps)
                 newPhotos?.stop()
                 audioOutput?.stop()
                 stopAudio(null)
@@ -151,6 +179,7 @@ object MacCompanion {
                 endHold()
                 volumeRelay?.stop()
                 MergedSound.update(null)
+                ScreenKeeper.disconnected()
                 MirrorGuard.disconnected()
             }
         }
@@ -213,7 +242,17 @@ object MacCompanion {
 
     /** Any thread. Files that are dragged here leave the Mac's mirror. */
     fun mirrorDrag(data: JSONObject) {
-        main.post { FileDrop.macSaid(data.optString("action"), data.optString("id")) }
+        main.post {
+            val action = data.optString("action")
+            val id = data.optString("id")
+            val app = context
+            val display = id.toIntOrNull()
+            // The Mac shows an app in a window, or closed it.
+            if (app != null && connected && display != null && (action == "display" || action == "displayGone")) {
+                ScreenKeeper.setDisplay(app, display, shown = action == "display")
+            }
+            FileDrop.macSaid(action, id)
+        }
     }
 
     /** Any thread. Files from the Mac are dragged over its mirror. */

@@ -136,6 +136,18 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Black.NoTitleBar" />
 
+        <!-- Keeps the screen on while the Mac shows apps in windows. -->
+        <activity
+            android:name=".presentation.ui.activities.BlackScreenActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:turnScreenOn="true" />
+
         <activity
             android:name=".presentation.ui.activities.MirrorDropActivity"
             android:excludeFromRecents="true"

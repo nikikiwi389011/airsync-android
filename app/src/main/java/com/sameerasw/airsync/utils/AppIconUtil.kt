@@ -15,7 +15,7 @@ import java.io.ByteArrayOutputStream
 
 object AppIconUtil {
     private const val TAG = "AppIconUtil"
-    private const val ICON_SIZE = 128 // Standard icon size
+    private const val ICON_SIZE = 192 // Also used for the Mac's Dock
 
     /**
      * Get app icons for all installed notification apps and convert to base64
