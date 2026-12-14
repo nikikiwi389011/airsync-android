@@ -14,6 +14,7 @@ import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.ApplicationEngine
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
 import io.ktor.server.response.header
@@ -59,6 +60,9 @@ class WebDavServer(private val context: Context) {
                         call.respond(HttpStatusCode.InternalServerError, "Internal Server Error")
                     }
                 }
+
+                // The Mac also asks for parts of a file. It took the start of the file for them, so pictures were broken.
+                install(PartialContent)
 
                 routing {
                     // Catch-all: matches any path including root
